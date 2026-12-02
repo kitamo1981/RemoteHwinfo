@@ -698,15 +698,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(404, "text/plain", b"Not found")
 
 
-def main():
+def argument_parser():
     parser = argparse.ArgumentParser(description="Stan PC — panel wydajności dla sieci lokalnej")
     parser.add_argument("--bind", type=ipaddress.IPv4Address, help="IPv4 karty sieciowej")
     parser.add_argument("--config", type=Path, default=CONFIG, help="Ścieżka do konfiguracja.json")
-    args = parser.parse_args()
+    return parser
+
+
+def configured_networks(args):
     try:
         configured_address, viewers = load_config(args.config)
     except (OSError, ValueError) as error:
-        parser.error(f"Błąd w {args.config.name}: {error}")
+        raise ValueError(f"Błąd w {args.config.name}: {error}") from error
     address = args.bind if args.bind is not None else configured_address
     loopback = ipaddress.IPv4Address("127.0.0.1")
     if address == loopback:
@@ -715,7 +718,47 @@ def main():
         try:
             networks = local_networks()
         except OSError as error:
-            parser.exit(1, f"Nie można odczytać kart sieciowych: {error}\n")
+            raise OSError(f"Nie można odczytać kart sieciowych: {error}") from error
+    if address is not None and address not in networks:
+        raise ValueError(f"Adres {address} nie należy do aktywnej karty tego komputera. Sprawdź host_ip w konfiguracji.")
+    return address, viewers, networks
+
+
+def create_server(address, viewers, networks):
+    interface, subnet = networks[address]
+    invalid_viewers = sorted(ip for ip in viewers if ip not in subnet)
+    if invalid_viewers:
+        raise ValueError("Adresy viewer_ips spoza podsieci: " + ", ".join(map(str, invalid_viewers)))
+
+    assets = {route: (content_type, (ROOT / filename).read_bytes())
+              for route, (filename, content_type) in ASSETS.items()}
+    html_type, html = assets["/"]
+    for marker, route in [(b"__APP_REVISION__", "/app.js"), (b"__LINKS_REVISION__", "/apu-links.js")]:
+        revision = hashlib.sha256(assets[route][1]).hexdigest()[:16].encode("ascii")
+        html = html.replace(marker, revision)
+    assets["/"] = (html_type, html)
+    monitor = Monitor(interface)
+    try:
+        server = ThreadingHTTPServer((str(address), PORT), Handler)
+    except OSError as error:
+        raise OSError(f"Nie można uruchomić panelu na {address}:{PORT}. {error}") from error
+    server.network = subnet
+    server.viewers = viewers | {address} if viewers else viewers
+    server.host_headers = {f"{address}:{PORT}"}
+    server.assets = assets
+    server.monitor = monitor
+    return server
+
+
+def main():
+    parser = argument_parser()
+    args = parser.parse_args()
+    try:
+        address, viewers, networks = configured_networks(args)
+    except ValueError as error:
+        parser.error(str(error))
+    except OSError as error:
+        parser.exit(1, f"{error}\n")
     lan = [ip for ip in networks if not ip.is_loopback]
     if address is None:
         if len(lan) == 1:
@@ -732,29 +775,13 @@ def main():
                     address = lan[int(choice) - 1]
         else:
             parser.error("Nie znaleziono lokalnego adresu IPv4. Użyj --bind 127.0.0.1 do testu.")
-    if address not in networks:
-        parser.error(f"Adres {address} nie należy do aktywnej karty tego komputera. Sprawdź host_ip w konfiguracji.")
-    interface, subnet = networks[address]
-    invalid_viewers = sorted(ip for ip in viewers if ip not in subnet)
-    if invalid_viewers:
-        parser.error("Adresy viewer_ips spoza podsieci: " + ", ".join(map(str, invalid_viewers)))
     try:
-        server = ThreadingHTTPServer((str(address), PORT), Handler)
+        server = create_server(address, viewers, networks)
+    except ValueError as error:
+        parser.error(str(error))
     except OSError as error:
-        parser.exit(1, f"Nie można uruchomić panelu na {address}:{PORT}. {error}\n")
+        parser.exit(1, f"{error}\n")
     with server:
-        server.network = subnet
-        server.viewers = viewers | {address} if viewers else viewers
-        server.host_headers = {f"{address}:{PORT}"}
-        server.assets = {route: (content_type, (ROOT / filename).read_bytes())
-                         for route, (filename, content_type) in ASSETS.items()}
-        html_type, html = server.assets["/"]
-        for marker, route in [(b"__APP_REVISION__", "/app.js"), (b"__LINKS_REVISION__", "/apu-links.js")]:
-            revision = hashlib.sha256(server.assets[route][1]).hexdigest()[:16].encode("ascii")
-            html = html.replace(marker, revision)
-        server.assets["/"] = (html_type, html)
-        server.monitor = Monitor(interface)
-
         def stop(_signum, _frame):
             raise KeyboardInterrupt
 

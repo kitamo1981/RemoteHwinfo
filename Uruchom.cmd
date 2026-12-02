@@ -9,6 +9,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0instalacja.ps1"
 if errorlevel 1 goto :fail
 if /i "%~1"=="--install" exit /b 0
 
+if /i "%~1"=="--help" goto :console
+if /i "%~1"=="-h" goto :console
+start "" ".venv\Scripts\pythonw.exe" -X utf8 windows_tray.py %*
+if errorlevel 1 goto :fail
+exit /b 0
+
+:console
 ".venv\Scripts\python.exe" -X utf8 monitor.py %*
 if errorlevel 1 goto :fail
 exit /b 0

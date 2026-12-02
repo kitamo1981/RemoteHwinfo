@@ -2,6 +2,8 @@ monitor.py
 daily_disks.py
 nvml_pcie.py
 requirements.txt
+requirements-windows.txt
+windows_tray.py
 instalacja.py
 index.html
 app.css

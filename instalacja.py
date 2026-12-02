@@ -24,13 +24,26 @@ def prepare():
 
     _, version = REQUIREMENTS.read_text(encoding="utf-8").strip().split("==", 1)
     probe = f"import psutil, sys; sys.exit(psutil.__version__ != {version!r})"
-    if not works("-c", probe):
-        print(f"Instaluję psutil {version}.", flush=True)
+
+    def install(requirements, *options):
         if not works("-m", "pip", "--version"):
             subprocess.run([python, "-m", "ensurepip", "--upgrade"], check=True)
-        subprocess.run([python, "-m", "pip", "install", "--force-reinstall", "-r", REQUIREMENTS], check=True)
+        subprocess.run([python, "-m", "pip", "install", *options, "-r", requirements], check=True)
+
+    if not works("-c", probe):
+        print(f"Instaluję psutil {version}.", flush=True)
+        install(REQUIREMENTS, "--force-reinstall")
         if not works("-c", probe):
             raise RuntimeError("psutil jest zainstalowany, ale nie można go załadować.")
+    if windows:
+        if not python.with_name("pythonw.exe").is_file() or not works("-c", "import tkinter"):
+            raise RuntimeError("Zainstaluj pełną wersję Pythona dla Windows z obsługą Tcl/Tk.")
+        tray_probe = "import pystray, PIL.Image, PIL.ImageDraw"
+        if not works("-c", tray_probe):
+            print("Instaluję obsługę zasobnika Windows.", flush=True)
+            install(ROOT / "requirements-windows.txt", "--force-reinstall")
+            if not works("-c", tray_probe):
+                raise RuntimeError("Nie można załadować obsługi zasobnika Windows.")
     print("Stan PC jest gotowy.")
 
 

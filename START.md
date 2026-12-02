@@ -5,9 +5,9 @@ Panel do podglądu wydajności komputera przez przeglądarkę w sieci lokalnej. 
 ## Uruchomienie na Windows 11
 
 1. Rozpakuj cały ZIP w zapisywalnym katalogu na monitorowanym komputerze. Otwórz **Instaluj.cmd**, aby sprawdzić pliki i przygotować zależności. Jeśli brakuje zgodnego Pythona, skrypt instaluje Python 3.12 dla bieżącego użytkownika przez WinGet. WinGet może wyświetlić własną prośbę o potwierdzenie.
-2. Uruchom **Uruchom.cmd**. Ten skrypt też sprawdza pliki i przygotowuje zależności, jeśli trzeba. Jeśli pojawi się lista adresów, wybierz adres karty, za pomocą której komputer łączy się z domowym routerem.
+2. Uruchom **Uruchom.cmd**. Ten skrypt też sprawdza pliki i przygotowuje zależności, jeśli trzeba. Otworzy się małe okno Stan PC. Jeśli pojawi się lista adresów, wybierz adres karty, za pomocą której komputer łączy się z domowym routerem i kliknij **Uruchom**.
 3. Na drugim komputerze otwórz adres wyświetlony w oknie programu. Dla hosta pod adresem `192.168.1.108` byłby to `http://192.168.1.108:8780/`.
-4. Zatrzymaj panel przez **Ctrl+C** lub zamknięcie okna.
+4. Zminimalizuj okno przyciskiem **–**, aby schować je do zasobnika obok zegara. Monitor nadal zbiera dane. Z menu ikony możesz przywrócić okno, otworzyć panel WWW lub zakończyć monitor. Ikona może być pod strzałką ukrytych ikon. Zamknięcie okna przyciskiem **×** kończy monitor.
 
 ## Uruchomienie na Linuksie
 
