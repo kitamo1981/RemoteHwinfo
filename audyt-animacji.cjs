@@ -138,8 +138,11 @@ async function run(dir, profile, showTable) {
     assert.ok(!element("apu-links").classes.has("offscreen") && !element("pcie-links").classes.has("offscreen"));
     if (profile === "APU") assert.equal(element("apu-links").hidden, false);
     assert.equal(element("pcie-links").hidden, profile !== "dGPU");
-    const startPolling = vm.runInContext('token = "test"; poll(++generation)',ctx);
-    await startPolling;
+    if (requests === 0) {
+      await vm.runInContext('token = "test"; poll(++generation)',ctx);
+    } else {
+      await new Promise(setImmediate);
+    }
     assert.equal(timers.size, 1);
     document.hidden = true;
     listeners.visibilitychange();

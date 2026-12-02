@@ -6,8 +6,8 @@ Panel do podglądu wydajności komputera przez przeglądarkę w sieci lokalnej. 
 
 1. Rozpakuj cały ZIP w zapisywalnym katalogu na monitorowanym komputerze. Otwórz **Instaluj.cmd**, aby sprawdzić pliki i przygotować zależności. Jeśli brakuje zgodnego Pythona, skrypt instaluje Python 3.12 dla bieżącego użytkownika przez WinGet. WinGet może wyświetlić własną prośbę o potwierdzenie.
 2. Uruchom **Uruchom.cmd**. Ten skrypt też sprawdza pliki i przygotowuje zależności, jeśli trzeba. Jeśli pojawi się lista adresów, wybierz adres karty, za pomocą której komputer łączy się z domowym routerem.
-3. Na drugim komputerze otwórz adres wyświetlony w oknie programu i wpisz wyświetlony kod. Dla hosta pod adresem `192.168.1.108` byłby to `http://192.168.1.108:8780/`.
-4. Zatrzymaj panel przez **Ctrl+C** lub zamknięcie okna. Jeśli używasz kodu tymczasowego, po ponownym uruchomieniu odczytaj nowy kod z okna programu.
+3. Na drugim komputerze otwórz adres wyświetlony w oknie programu. Dla hosta pod adresem `192.168.1.108` byłby to `http://192.168.1.108:8780/`.
+4. Zatrzymaj panel przez **Ctrl+C** lub zamknięcie okna.
 
 ## Uruchomienie na Linuksie
 
@@ -23,7 +23,7 @@ Po instalacji uruchom monitor. Możesz także od razu użyć `uruchom.sh`, któr
 bash uruchom.sh --bind 192.168.1.35
 ```
 
-Wpisz adres monitorowanego komputera w miejsce `192.168.1.35`. Otwórz na drugim komputerze adres pokazany w terminalu i wpisz kod. Po zapisaniu `host_ip` w **konfiguracja.json** możesz pominąć `--bind`. Proces działa bez pulpitu graficznego. W terminalu zatrzymasz go przez **Ctrl+C**.
+Wpisz adres monitorowanego komputera w miejsce `192.168.1.35`. Otwórz na drugim komputerze adres pokazany w terminalu. Po zapisaniu `host_ip` w **konfiguracja.json** możesz pominąć `--bind`. Proces działa bez pulpitu graficznego. W terminalu zatrzymasz go przez **Ctrl+C**.
 
 Aby monitor działał dalej po wylogowaniu z SSH, uruchom poniższe polecenia w katalogu **Stan-PC**.
 
@@ -33,7 +33,7 @@ nohup bash uruchom.sh --bind 192.168.1.35 </dev/null >stan-pc.log 2>&1 &
 echo $! >stan-pc.pid
 ```
 
-Adres i kod dostępu odczytasz poleceniem `cat stan-pc.log`. Aby zatrzymać działającą instancję, użyj `kill "$(cat stan-pc.pid)"`. Zatrzymanie przez SIGTERM zapisuje dzienne odczyty dysków.
+Adres panelu odczytasz poleceniem `cat stan-pc.log`. Aby zatrzymać działającą instancję, użyj `kill "$(cat stan-pc.pid)"`. Zatrzymanie przez SIGTERM zapisuje dzienne odczyty dysków.
 
 Na Linuksie odczyty NVIDIA wymagają działającego `nvidia-smi`. CPU, RAM, procesy, dyski i sieć są odczytywane lokalnie przez monitor. Temperatura CPU i iGPU na Linuksie pochodzi z czujników udostępnionych przez sterowniki w `/sys`. Rankingi procesów GPU korzystają z liczników Windows.
 
@@ -45,7 +45,7 @@ Dodatkowe odczyty NVIDIA przez `nvidia-smi` i temperatury przez Libre Hardware M
 
 ## Adres IP i dostęp
 
-W przeglądarce pole **Adres IP komputera** pozwala przejść do innego komputera ze Stan PC. Wpisz sam adres IPv4 i kliknij **Otwórz**. Każdy monitorowany komputer musi mieć uruchomiony panel i własny kod dostępu.
+W przeglądarce pole **Adres IP komputera** pozwala przejść do innego komputera ze Stan PC. Wpisz sam adres IPv4 i kliknij **Otwórz**. Po otwarciu adresu panel automatycznie pobiera dane. Każdy monitorowany komputer musi mieć uruchomiony monitor.
 
 Aby zapisać ustawienia na monitorowanym komputerze, skopiuj plik **konfiguracja.przyklad.json** jako **konfiguracja.json** w folderze programu. Przykład dla hosta `192.168.1.108` i jednego odbiorcy:
 
@@ -57,14 +57,10 @@ Aby zapisać ustawienia na monitorowanym komputerze, skopiuj plik **konfiguracja
 ```
 
 - **host_ip** wskazuje adres karty na monitorowanym komputerze. Ustaw `null`, aby aplikacja nadal sama wybrała kartę lub wyświetliła wybór.
-- **viewer_ips** zawiera adresy komputerów, którym pozwalasz otworzyć panel w tej samej podsieci. Pusta lista `[]` zezwala na połączenia z całej podsieci, nadal z kodem. Na komputerze monitorowanym panel możesz otworzyć również przy ustawionej liście odbiorców.
+- **viewer_ips** zawiera adresy komputerów, którym pozwalasz otworzyć panel w tej samej podsieci. Pusta lista `[]` pozwala otworzyć panel każdemu urządzeniu w tej podsieci. Na komputerze monitorowanym panel możesz otworzyć również przy ustawionej liście odbiorców.
 - Zrestartuj aplikację po zmianie pliku. Zaktualizuj wpisy, jeśli router przydzieli urządzeniom inne adresy.
 
-## Stały kod dostępu
-
-Na monitorowanym komputerze skopiuj wyświetlony 32-znakowy kod do pola `access_code` w pliku **konfiguracja.json**, w katalogu programu. Jeśli konfiguracja jeszcze nie istnieje, użyj pliku z przykładem i zmień adres na aktualny lub ustaw `host_ip` na `null`. Zrestartuj aplikację. Wartość `null` lub pominięcie pola oznacza nowy kod przy każdym uruchomieniu.
-
-Na komputerze z przeglądarką wpisz kod i zaznacz **Zapamiętaj kod na tym urządzeniu**. Od tej pory przeglądarka użyje go automatycznie pod tym samym adresem panelu. Przycisk **Rozłącz** usuwa zapisany kod w tej przeglądarce. Plik z kodem przechowuj na monitorowanym komputerze.
+Starsze pole `access_code` jest ignorowane, więc dotychczasowe pliki konfiguracji działają po aktualizacji.
 
 ## Gdy drugi komputer nie może się połączyć
 

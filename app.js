@@ -2,9 +2,8 @@
 
 const byId = id => document.getElementById(id);
 const ui = {
-  status: byId("status"), form: byId("login-form"), input: byId("token"),
-  login: byId("login"), dashboard: byId("dashboard"), filter: byId("filter"),
-  disconnect: byId("disconnect"), rows: byId("processes"),
+  status: byId("status"), dashboard: byId("dashboard"),
+  filter: byId("filter"), rows: byId("processes"),
 };
 const format = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
 const sortButtons = [...document.querySelectorAll("[data-sort]")];
@@ -24,26 +23,6 @@ const igpuTemperature = byId("igpu-temperature");
 let coreTiles = [];
 let coreTopology = "";
 let selectedCore = null;
-function readCode(store) {
-  try {
-    return window[store].getItem("stan-pc") || "";
-  } catch {
-    return "";
-  }
-}
-
-function saveCode(store, value) {
-  try {
-    if (value) window[store].setItem("stan-pc", value);
-    else window[store].removeItem("stan-pc");
-  } catch {
-    // Login can still work when the browser blocks storage.
-  }
-}
-
-let token = readCode("localStorage") || readCode("sessionStorage");
-let remember = false;
-let saveAfterLogin = false;
 let generation = 0;
 let pollTimer;
 let processes = [];
@@ -476,7 +455,6 @@ function clearCharts() {
 }
 
 function render(data) {
-  ui.login.hidden = true;
   ui.dashboard.hidden = false;
   byId("subtitle").hidden = false;
   write("host", data.host);
@@ -550,38 +528,16 @@ function render(data) {
   }
 }
 
-function disconnect(message, state) {
-  generation++;
-  window.clearTimeout(pollTimer);
-  token = "";
-  saveAfterLogin = false;
-  saveCode("sessionStorage", "");
-  saveCode("localStorage", "");
-  ui.login.hidden = false;
-  ui.dashboard.hidden = true;
-  ui.disconnect.hidden = true;
-  byId("subtitle").hidden = true;
-  write("host", "Podgląd wydajności");
-  clearCharts();
-  lastSample = null;
-  processes = [];
-  processRows.clear();
-  ui.rows.replaceChildren();
-  status(message, state);
-  ui.input.focus();
-}
-
 async function poll(current) {
   if (current !== generation || document.hidden) return;
   try {
     const response = await fetch("/api/status", {
-      headers: { Authorization: "Bearer " + token },
       cache: "no-store",
       signal: AbortSignal.timeout(6000),
     });
     if (current !== generation) return;
-    if (response.status === 401) {
-      disconnect("Nieprawidłowy lub wygasły kod", "error");
+    if (response.status === 403) {
+      status("Brak dostępu z tego adresu IP", "error");
       return;
     }
     if (response.status === 503) {
@@ -590,11 +546,6 @@ async function poll(current) {
       if (!response.ok) throw new Error("HTTP " + response.status);
       const data = await response.json();
       if (current !== generation) return;
-      if (saveAfterLogin) {
-        saveCode("sessionStorage", token);
-        saveCode("localStorage", remember ? token : "");
-        saveAfterLogin = false;
-      }
       render(data);
       status("Na żywo", "live");
     }
@@ -607,34 +558,13 @@ async function poll(current) {
   }
 }
 
-function connect() {
-  window.clearTimeout(pollTimer);
-  ui.disconnect.hidden = false;
-  status("Łączenie…", "");
-  poll(++generation);
-}
-
 document.addEventListener("visibilitychange", () => {
   document.documentElement.classList.toggle("background-tab", document.hidden);
-  if (!token) return;
   window.clearTimeout(pollTimer);
   const current = ++generation;
   if (!document.hidden) poll(current);
 });
 
-ui.form.addEventListener("submit", event => {
-  event.preventDefault();
-  token = ui.input.value.trim();
-  ui.input.value = "";
-  if (!/^[A-Za-z0-9_-]{32}$/.test(token)) {
-    disconnect("Nieprawidłowy format kodu", "error");
-    return;
-  }
-  remember = byId("remember-code").checked;
-  saveAfterLogin = true;
-  connect();
-});
-ui.disconnect.addEventListener("click", () => disconnect("Oczekiwanie na kod", ""));
 ui.filter.addEventListener("input", renderProcesses);
 for (const button of sortButtons) {
   button.addEventListener("click", () => {
@@ -676,4 +606,4 @@ window.addEventListener("resize", () => {
     drawCharts();
   });
 });
-if (token) connect();
+poll(++generation);

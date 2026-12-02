@@ -28,26 +28,9 @@
           </div>
           <p id="address-error" role="status" class="address-error" hidden></p>
         </form>
-        <p id="status" role="status" class="status">Oczekiwanie na kod</p>
-        <button id="disconnect" type="button" hidden>Rozłącz</button>
+        <p id="status" role="status" class="status">Łączenie…</p>
       </div>
     </header>
-
-    <section id="login" class="card login">
-      <h2>Połącz z komputerem</h2>
-      <p class="muted">Skopiuj kod dostępu z okna Stan PC na monitorowanym komputerze.</p>
-      <form id="login-form">
-        <label for="token">Kod dostępu</label>
-        <div class="form-row">
-          <input id="token" type="password" maxlength="128" required autocomplete="off" spellcheck="false">
-          <button type="submit" class="primary">Połącz</button>
-        </div>
-        <label class="remember-code" for="remember-code">
-          <input id="remember-code" type="checkbox">
-          Zapamiętaj kod na tym urządzeniu
-        </label>
-      </form>
-    </section>
 
     <div id="dashboard" hidden>
       <section id="metrics" class="metrics" aria-label="Wydajność">

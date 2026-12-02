@@ -16,7 +16,7 @@ main { width: min(1200px, 100% - 48px); margin: 0 auto; padding: 12px 0 56px; }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(26px, 4vw, 40px); line-height: 1.14; letter-spacing: -.035em; overflow-wrap: anywhere; }
 h2 { font-size: 16px; }
-.masthead, .metric-head, .process-head, .pair, .top-actions, .form-row {
+.masthead, .metric-head, .process-head, .pair, .top-actions {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
 .masthead { padding-bottom: 10px; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
@@ -30,17 +30,12 @@ h2 { font-size: 16px; }
 .status[data-state="live"] { color: var(--accent); }
 .status[data-state="error"] { color: #ffb795; white-space: normal; }
 .card { background: linear-gradient(148deg, #152130, #101924 72%); border: 1px solid var(--line); border-radius: 12px; }
-.login { padding: 25px; max-width: 480px; }
-.login p { margin: 6px 0 18px; }
 label { display: block; font-size: .86rem; color: var(--muted); }
-.form-row { margin-top: 6px; }
 input, button { font: inherit; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--bg); }
 input { padding: 8px 10px; min-width: 0; }
-.form-row input { flex: 1; width: 100%; }
 button { cursor: pointer; padding: 7px 12px; }
 button:hover { border-color: var(--muted); }
 button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.primary { background: var(--accent); color: #0c201c; border-color: var(--accent); font-weight: 700; }
 .metrics, .details { display: grid; gap: 14px; margin-bottom: 14px; }
 .details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .metric, .detail { padding: 17px; }
@@ -487,8 +482,6 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
   .storage-route .storage-pulse.active { animation: none; visibility: hidden; }
 }
 
-.remember-code { display: flex; align-items: center; gap: 7px; margin-top: 10px; cursor: pointer; }
-.remember-code input { margin: 0; accent-color: var(--accent); }
 
 /* The shared PCB extends across the three equally tall hardware windows. */
 .apu-layout {

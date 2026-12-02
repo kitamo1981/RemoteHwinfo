@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import secrets
 import shutil
 import signal
 import socket
@@ -45,21 +44,19 @@ ASSETS = {
 
 def load_config(path):
     if not path.exists():
-        return None, frozenset(), None
+        return None, frozenset()
     data = json.loads(path.read_text(encoding="utf-8-sig"))
+    # Accept the obsolete access_code field in existing configurations.
     if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code"}:
-        raise ValueError("Użyj pól host_ip, viewer_ips i access_code.")
+        raise ValueError("Użyj pól host_ip i viewer_ips.")
     host = data.get("host_ip")
     viewers = data.get("viewer_ips", [])
     if host is not None and not isinstance(host, str):
         raise ValueError("host_ip musi być adresem IPv4 zapisanym jako tekst lub null.")
     if not isinstance(viewers, list) or not all(isinstance(ip, str) for ip in viewers):
         raise ValueError("viewer_ips musi być listą adresów IPv4 zapisanych jako tekst.")
-    code = data.get("access_code")
-    if code is not None and (not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}", code)):
-        raise ValueError("Do access_code skopiuj 32-znakowy kod wyświetlony w Stan PC albo wpisz null.")
     return (ipaddress.IPv4Address(host) if host is not None else None,
-            frozenset(map(ipaddress.IPv4Address, viewers)), code)
+            frozenset(map(ipaddress.IPv4Address, viewers)))
 
 
 def local_networks():
@@ -692,10 +689,6 @@ class Handler(BaseHTTPRequestHandler):
             content_type, body = self.server.assets[static_path]
             self.send_body(200, content_type, body)
         elif self.path == "/api/status":
-            token = self.headers.get("Authorization", "").encode("latin-1")
-            if not secrets.compare_digest(token, self.server.authorization):
-                self.send_body(401, "application/json", b'{"error":"unauthorized"}')
-                return
             data = self.server.monitor.snapshot
             if data is None or time.time() * 1000 - data["sampled_at"] > 12000:
                 self.send_body(503, "application/json", b'{"error":"waiting for metrics"}')
@@ -711,7 +704,7 @@ def main():
     parser.add_argument("--config", type=Path, default=CONFIG, help="Ścieżka do konfiguracja.json")
     args = parser.parse_args()
     try:
-        configured_address, viewers, access_code = load_config(args.config)
+        configured_address, viewers = load_config(args.config)
     except (OSError, ValueError) as error:
         parser.error(f"Błąd w {args.config.name}: {error}")
     address = args.bind if args.bind is not None else configured_address
@@ -745,7 +738,6 @@ def main():
     invalid_viewers = sorted(ip for ip in viewers if ip not in subnet)
     if invalid_viewers:
         parser.error("Adresy viewer_ips spoza podsieci: " + ", ".join(map(str, invalid_viewers)))
-    secret = access_code if access_code is not None else secrets.token_urlsafe(24)
     try:
         server = ThreadingHTTPServer((str(address), PORT), Handler)
     except OSError as error:
@@ -754,7 +746,6 @@ def main():
         server.network = subnet
         server.viewers = viewers | {address} if viewers else viewers
         server.host_headers = {f"{address}:{PORT}"}
-        server.authorization = f"Bearer {secret}".encode("ascii")
         server.assets = {route: (content_type, (ROOT / filename).read_bytes())
                          for route, (filename, content_type) in ASSETS.items()}
         html_type, html = server.assets["/"]
@@ -774,7 +765,6 @@ def main():
             print(f"Adres panelu: http://{address}:{PORT}/", flush=True)
             if viewers:
                 print("Dozwolone adresy odbiorców: " + ", ".join(map(str, sorted(viewers))), flush=True)
-            print(f"Kod dostępu: {secret}", flush=True)
             print("Zatrzymanie: Ctrl+C", flush=True)
             server.serve_forever()
         except KeyboardInterrupt:
