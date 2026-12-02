@@ -55,7 +55,7 @@ nohup bash uruchom.sh --bind 192.168.1.35 </dev/null >stan-pc.log 2>&1 &
 echo $! >stan-pc.pid
 ```
 
-Adres panelu odczytasz poleceniem `cat stan-pc.log`. Aby zatrzymać działającą instancję, użyj `kill "$(cat stan-pc.pid)"`. Zatrzymanie przez SIGTERM zapisuje dzienne odczyty dysków.
+Adres panelu odczytasz poleceniem `cat stan-pc.log`. Aby zatrzymać działającą instancję, użyj `kill "$(cat stan-pc.pid)"`.
 
 Na Linuksie odczyty NVIDIA wymagają działającego `nvidia-smi`. CPU, RAM, procesy, dyski i sieć są odczytywane lokalnie przez monitor. Temperatura CPU i iGPU na Linuksie pochodzi z czujników udostępnionych przez sterowniki w `/sys`. Rankingi procesów GPU korzystają z liczników Windows.
 
@@ -115,9 +115,8 @@ Panel używa HTTP, więc używaj go w zaufanej sieci domowej. Nie przekierowuj p
 - Na grafice modułu NVMe jedna kostka odpowiada jednemu wykrytemu dyskowi fizycznemu, również gdy jest to HDD lub SSD SATA. Przy odczycie turkusowe impulsy biegną od kości do złącza M.2. Przy zapisie bursztynowe impulsy biegną od złącza do kości. Oba kierunki mogą być widoczne jednocześnie. Pionowy moduł ma tę samą wysokość co pozostałe ilustracje. Przy większej liczbie dysków kości układają się w dwóch kolumnach. Pełny model dysku jest widoczny po wskazaniu kości lub w tabeli.
 - Na Linuksie grafika i tabela używają całych dysków wykrytych w `/sys/block`. Partycje i wirtualne urządzenia, takie jak `loop` i `dm-*`, nie dostają osobnych kostek ani liczników fizycznych. Pojemności zamontowanych woluminów pozostają dostępne niżej.
 - Pod grafiką dysku **Top 3 · zapis procesów** pokazuje bieżącą prędkość zapisu trzech procesów według liczników I/O. W Windows licznik procesu obejmuje również inne rodzaje zapisu I/O (np. sieciowy) i nie wskazuje konkretnego dysku. Tabela dysków pokazuje osobno liczniki ich fizycznych urządzeń.
-- Karta **Dyski fizyczne** pokazuje bieżący transfer oraz łączny odczyt i zapis każdego urządzenia w kolumnie **Od startu**. Stan PC zeruje te sumy przy każdym uruchomieniu monitora i nalicza je od pierwszego dostępnego odczytu. Odświeżenie przeglądarki nie zeruje sum. Brak licznika oznacza kreskę. Miejsce zajęte i pojemność woluminów są w rozwijanej sekcji.
-- **Wyzeruj sesję** rozpoczyna nowy pomiar kolumny **Od startu**. **Wyzeruj oba liczniki** zeruje też kolumnę **Dzisiaj** i od razu zapisuje nowy punkt startu licznika dziennego. Polecenia dotyczą wszystkich dysków monitorowanego komputera i są widoczne u wszystkich odbiorców panelu.
-- Kolumna **Dzisiaj** sumuje odczyt i zapis od lokalnej północy lub ostatniego pełnego zerowania. Stan jest zapisywany lokalnie co kilka minut i przy zamknięciu klawiszami Ctrl+C. Gwiazdka oznacza pomiar częściowy, np. po ręcznym zerowaniu, pierwszym uruchomieniu w środku dnia lub przerwie obejmującej północ. Gdy próbki są z obu stron północy, różnica z tego krótkiego przedziału jest dzielona proporcjonalnie do czasu.
+- **Teraz** pokazuje bieżący odczyt i zapis każdego dysku w bajtach na sekundę. **Sesja** pokazuje sumy od uruchomienia komputera według liczników systemu. Dane sesji są dostępne po restarcie monitora.
+- **Zapis godzinowy** to suma bajtów zapisanych w ostatnich 60 minutach. Gwiazdka oznacza, że monitor ma dane z krótszego okresu, np. po uruchomieniu, odłączeniu dysku lub kliknięciu **Wyzeruj pomiar godzinowy**. Przycisk rozpoczyna nowy pomiar godzinowy dla wszystkich dysków. Pojemność woluminów jest w rozwijanej sekcji.
 - Gdy transfery wszystkie pokazują kreskę mimo obciążenia, uruchom `diskperf -y` w wierszu polecenia jako administrator i ponownie uruchom Windows, jeśli wymaga tego komunikat.
 - **Sieć** pokazuje pobieranie i wysyłanie w Mb/s dla karty używanej przez panel. Transfery dysków są podawane w bajtach na sekundę.
 

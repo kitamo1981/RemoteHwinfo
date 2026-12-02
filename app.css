@@ -328,16 +328,15 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 .disk-detail .muted { font-size: inherit; }
 .disk-detail-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
 .disk-detail-head h2 { margin: 0; }
-.disk-reset-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .disk-detail-head button { padding: 3px 8px; }
 .disk-table { min-width: 512px; }
 .disk-table th, .disk-table td { padding: 4px 5px; }
 .disk-table thead { position: sticky; top: 0; z-index: 1; background: var(--panel); }
 .disk-table th { position: static; text-align: right; }
 .disk-table th[scope="colgroup"] { text-align: center; }
-.disk-table th[rowspan] { text-align: left; }
+.disk-table th[rowspan]:first-child { text-align: left; }
 .disk-table tr + tr th { padding-top: 2px; }
-#disk-daily-note, #disk-reset-result { margin-top: 4px; }
+#disk-hour-note, #disk-reset-result { margin-top: 4px; }
 .disk-table td:not(:first-child) { white-space: nowrap; }
 .disk-table .disk-name { display: block; font-weight: 650; }
 .net-channel .pair { border: 0; margin-top: 0; padding-top: 2px; }

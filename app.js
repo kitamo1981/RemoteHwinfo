@@ -140,7 +140,7 @@ function networkSpeed(value) {
   return value == null ? "—" : format.format(value * 8 / 1000000) + " Mb/s";
 }
 
-function renderDrives(drives, day) {
+function renderDrives(drives) {
   const fragment = document.createDocumentFragment();
   const ordered = [...drives].sort((a, b) => a.name.localeCompare(b.name, "pl", { numeric: true }))
     .map(drive => ({ ...drive, label: drive.name.replace(/^PhysicalDrive(\d+)$/i, "Dysk $1") }));
@@ -159,25 +159,20 @@ function renderDrives(drives, day) {
     }
     row.insertCell().textContent = speed(drive.rates?.[0]);
     row.insertCell().textContent = speed(drive.rates?.[1]);
-    for (const value of drive.daily ?? [null, null]) {
-      row.insertCell().textContent = bytes(value) + (value != null && drive.daily_partial ? "*" : "");
-    }
     row.insertCell().textContent = bytes(drive.totals?.[0]);
     row.insertCell().textContent = bytes(drive.totals?.[1]);
+    row.insertCell().textContent = bytes(drive.hourly_write) + (drive.hourly_partial ? "*" : "");
     fragment.append(row);
   }
   if (!drives.length) {
     const row = document.createElement("tr");
     const cell = row.insertCell();
-    cell.colSpan = 7;
+    cell.colSpan = 6;
     cell.textContent = "Brak danych o dyskach.";
     fragment.append(row);
   }
   byId("drives").replaceChildren(fragment);
-  const note = byId("disk-daily-note");
-  const partial = ordered.some(drive => drive.daily && drive.daily_partial);
-  note.hidden = !partial;
-  note.textContent = partial ? "* Pomiar częściowy" + (day ? " · " + day : "") : "";
+  byId("disk-hour-note").hidden = !ordered.some(drive => drive.hourly_partial);
   storage.render(ordered, speed);
 }
 
@@ -490,7 +485,7 @@ function render(data) {
   renderLines("volumes", data.volumes.map(item => [
     item.name, bytes(item.used) + " zajęte / " + bytes(item.total),
   ]), "Brak danych o woluminach.");
-  renderDrives(data.drives, data.disk_day);
+  renderDrives(data.drives);
   apuLinks.update(combined ? data.igpu : null, data.drives, data.cpu);
   processes = data.processes;
   renderProcesses();
@@ -558,37 +553,29 @@ async function poll(current) {
   }
 }
 
-const diskResetActions = [
-  { button: byId("disk-reset"), path: "/api/disks/reset", columns: "w kolumnie „Od startu”" },
-  { button: byId("disk-reset-all"), path: "/api/disks/reset-all", columns: "w kolumnach „Od startu” i „Dzisiaj”" },
-];
-
-async function resetDiskCounters({ path, columns }) {
-  if (!window.confirm(`Wyzerować odczyt i zapis ${columns} dla wszystkich dysków?`)) return;
+const diskResetButton = byId("disk-reset");
+diskResetButton.addEventListener("click", async () => {
+  if (!window.confirm("Wyzerować pomiar zapisu godzinowego dla wszystkich dysków?")) return;
   const result = byId("disk-reset-result");
   result.hidden = true;
-  for (const { button } of diskResetActions) button.disabled = true;
+  diskResetButton.disabled = true;
   try {
-    const response = await fetch(path, {
+    const response = await fetch("/api/disks/reset-hour", {
       method: "POST",
-      headers: { "X-Stan-PC-Action": "reset-disk-session" },
+      headers: { "X-Stan-PC-Action": "reset-hourly-write" },
       signal: AbortSignal.timeout(6000),
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
-    result.textContent = `Wyzerowano odczyt i zapis ${columns}.`;
+    result.textContent = "Wyzerowano pomiar zapisu godzinowego.";
     window.clearTimeout(pollTimer);
     await poll(++generation);
   } catch {
-    result.textContent = "Nie udało się wyzerować liczników. Spróbuj ponownie.";
+    result.textContent = "Nie udało się wyzerować pomiaru. Spróbuj ponownie.";
   } finally {
     result.hidden = false;
-    for (const { button } of diskResetActions) button.disabled = false;
+    diskResetButton.disabled = false;
   }
-}
-
-for (const action of diskResetActions) {
-  action.button.addEventListener("click", () => resetDiskCounters(action));
-}
+});
 
 document.addEventListener("visibilitychange", () => {
   document.documentElement.classList.toggle("background-tab", document.hidden);

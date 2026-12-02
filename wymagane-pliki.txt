@@ -1,5 +1,5 @@
 monitor.py
-daily_disks.py
+hourly_disks.py
 nvml_pcie.py
 requirements.txt
 requirements-windows.txt

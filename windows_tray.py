@@ -251,7 +251,6 @@ def main():
             if server is not None:
                 server.shutdown()
                 server.server_close()
-                server.monitor.daily_disk_io.flush()
             if restart:
                 try:
                     subprocess.Popen(restart, cwd=monitor.ROOT)

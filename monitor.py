@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import psutil
-from daily_disks import DailyDiskIO
+from hourly_disks import HourlyDiskWrites
 from nvml_pcie import read_pcie
 
 ROOT = Path(__file__).resolve().parent
@@ -79,17 +79,6 @@ def read_rates(current, previous, seconds, fields):
     if current is None or previous is None or seconds <= 0:
         return None
     return [round(max(0, getattr(current, field) - getattr(previous, field)) / seconds) for field in fields]
-
-
-def accumulate_disk_io(session, name, counter):
-    if counter is None:
-        return None
-    current = (counter.read_bytes, counter.write_bytes)
-    previous, totals = session.get(name, (current, (0, 0)))
-    totals = [total + max(0, after - before)
-              for total, after, before in zip(totals, current, previous)]
-    session[name] = (current, totals)
-    return totals
 
 
 def read_gpus():
@@ -501,15 +490,13 @@ class Monitor:
         self.gpus = []
         self.volumes = []
         self.disk_inventory = {}
-        self.disk_session = {}
-        self.disk_session_lock = threading.Lock()
-        self.disk_day = None
-        self.disk_daily = {}
+        self.disk_lock = threading.Lock()
+        self.hourly_writes = HourlyDiskWrites()
+        self.disk_hour = {}
         self.gpu_processes = {"gpu": None, "vram": None}
         self.gpu_identifiers = []
         self.windows_metrics = ({}, None, {})
         self.previous_processes = {}
-        self.daily_disk_io = DailyDiskIO()
 
     def start(self):
         for worker in (self.collect, self.collect_gpus, self.collect_volumes):
@@ -614,58 +601,52 @@ class Monitor:
             net = None
         return disk, aggregate, net, inventory
 
-    def publish_disk_snapshot(self, snapshot, disk):
-        # The caller holds disk_session_lock while attaching counters and replacing the snapshot.
+    def publish_disk_snapshot(self, snapshot):
+        # The caller holds disk_lock while attaching counters and replacing the snapshot.
         drives = []
         for drive in snapshot["drives"]:
             name = drive["name"]
-            daily, partial = self.disk_daily.get(name, (None, False))
-            totals = self.disk_session.get(name, (None, None))[1] if name in disk else None
-            drives.append(dict(drive, daily=daily, daily_partial=partial, totals=totals))
-        self.snapshot = dict(snapshot, drives=drives, disk_day=self.disk_day)
+            hourly, partial = self.disk_hour.get(name, (None, False))
+            drives.append(dict(drive, hourly_write=hourly, hourly_partial=partial))
+        self.snapshot = dict(snapshot, drives=drives)
 
-    def reset_disk_io(self, include_daily=False):
-        with self.disk_session_lock:
+    def reset_disk_hour(self):
+        with self.disk_lock:
             if self.snapshot is None:
                 return False
             disk, _, _, _ = self.counters()
             if not disk:
                 return False
-            if include_daily:
-                self.disk_day, self.disk_daily = self.daily_disk_io.reset(disk, time.time(), psutil.boot_time())
-            self.disk_session.clear()
-            for name, counter in disk.items():
-                accumulate_disk_io(self.disk_session, name, counter)
-            self.publish_disk_snapshot(self.snapshot, disk)
+            self.hourly_writes.reset()
+            self.disk_hour = self.hourly_writes.update(disk, time.monotonic())
+            self.publish_disk_snapshot(self.snapshot)
             return True
 
     def collect(self):
         psutil.cpu_percent()
         psutil.cpu_percent(percpu=True)
-        with self.disk_session_lock:
+        with self.disk_lock:
             previous_disk, previous_aggregate, previous_net, _ = self.counters()
-            for name, counter in previous_disk.items():
-                accumulate_disk_io(self.disk_session, name, counter)
-        previous_time = time.monotonic()
+            previous_time = time.monotonic()
+            self.disk_hour = self.hourly_writes.update(previous_disk, previous_time)
         self.processes(0)
         interval = 2
         while True:
             time.sleep(max(0, previous_time + interval - time.monotonic()))
             now = time.monotonic()
             seconds = now - previous_time
-            with self.disk_session_lock:
+            with self.disk_lock:
                 disk, aggregate, net, inventory = self.counters()
-                for name, counter in disk.items():
-                    accumulate_disk_io(self.disk_session, name, counter)
+                self.disk_hour = self.hourly_writes.update(disk, time.monotonic())
                 sampled = time.time()
                 boot = psutil.boot_time()
-                self.disk_day, self.disk_daily = self.daily_disk_io.update(disk, sampled, boot)
             memory = psutil.virtual_memory()
             drives = []
             for name in sorted(inventory.keys() | disk.keys()):
                 current = disk.get(name)
                 drives.append(dict(
                     name=name, model=inventory.get(name),
+                    totals=[current.read_bytes, current.write_bytes] if current is not None else None,
                     rates=read_rates(current, previous_disk.get(name), seconds, ("read_bytes", "write_bytes")),
                 ))
             disk_rate = read_rates(aggregate, previous_aggregate, seconds, ("read_bytes", "write_bytes"))
@@ -697,8 +678,8 @@ class Monitor:
                 gpus=merge_gpu_metrics(self.gpus, gpu_identifiers, adapters, gpu_temps),
                 igpu=igpu, gpu_processes=self.gpu_processes, volumes=self.volumes,
             )
-            with self.disk_session_lock:
-                self.publish_disk_snapshot(snapshot, disk)
+            with self.disk_lock:
+                self.publish_disk_snapshot(snapshot)
             previous_disk, previous_aggregate, previous_net, previous_time = disk, aggregate, net, now
 
 
@@ -749,19 +730,14 @@ class Handler(BaseHTTPRequestHandler):
         # Cross-site forms cannot send this header. CORS preflights are not supported.
         origin = self.headers.get("Origin")
         if (not self.client_allowed()
-                or self.headers.get("X-Stan-PC-Action") != "reset-disk-session"
+                or self.headers.get("X-Stan-PC-Action") != "reset-hourly-write"
                 or (origin is not None and origin != "http://" + self.headers["Host"])):
             self.send_body(403, "text/plain", b"Forbidden")
             return
-        if self.path not in {"/api/disks/reset", "/api/disks/reset-all"}:
+        if self.path != "/api/disks/reset-hour":
             self.send_body(404, "text/plain", b"Not found")
             return
-        try:
-            reset = self.server.monitor.reset_disk_io(include_daily=self.path == "/api/disks/reset-all")
-        except OSError:
-            self.send_body(503, "application/json", b'{"error":"cannot save disk counters"}')
-            return
-        if not reset:
+        if not self.server.monitor.reset_disk_hour():
             self.send_body(503, "application/json", b'{"error":"disk counters unavailable"}')
         else:
             self.send_body(200, "application/json", b'{"reset":true}')
@@ -865,8 +841,6 @@ def main():
             server.serve_forever()
         except KeyboardInterrupt:
             pass
-        finally:
-            server.monitor.daily_disk_io.flush()
 
 
 if __name__ == "__main__":

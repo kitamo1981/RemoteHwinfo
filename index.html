@@ -145,27 +145,22 @@
         <section class="card detail disk-detail">
           <div class="disk-detail-head">
             <h2>Dyski fizyczne</h2>
-            <div class="disk-reset-actions">
-              <button type="button" id="disk-reset">Wyzeruj sesję</button>
-              <button type="button" id="disk-reset-all">Wyzeruj oba liczniki</button>
-            </div>
+            <button type="button" id="disk-reset">Wyzeruj pomiar godzinowy</button>
           </div>
           <div class="table-wrap">
             <table class="disk-table">
               <colgroup><col></colgroup>
               <colgroup span="2"></colgroup>
               <colgroup span="2"></colgroup>
-              <colgroup span="2"></colgroup>
+              <colgroup><col></colgroup>
               <thead>
                 <tr>
                   <th scope="col" rowspan="2">Dysk</th>
                   <th scope="colgroup" colspan="2">Teraz</th>
-                  <th scope="colgroup" colspan="2" title="Od północy lub ostatniego pełnego zerowania">Dzisiaj</th>
-                  <th scope="colgroup" colspan="2" title="Od uruchomienia Stan PC lub ręcznego zerowania">Od startu</th>
+                  <th scope="colgroup" colspan="2" title="Od uruchomienia komputera">Sesja</th>
+                  <th scope="col" rowspan="2" title="Suma zapisu z ostatnich 60 minut">Zapis godzinowy</th>
                 </tr>
                 <tr>
-                  <th scope="col">Odczyt</th>
-                  <th scope="col">Zapis</th>
                   <th scope="col">Odczyt</th>
                   <th scope="col">Zapis</th>
                   <th scope="col">Odczyt</th>
@@ -175,7 +170,7 @@
               <tbody id="drives"></tbody>
             </table>
           </div>
-          <p id="disk-daily-note" class="muted" hidden></p>
+          <p id="disk-hour-note" class="muted" hidden>* Pomiar obejmuje mniej niż 60 minut.</p>
           <p id="disk-reset-result" class="muted" role="status" hidden></p>
           <details><summary>Miejsce na woluminach</summary><div id="volumes"></div></details>
         </section>
