@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stan PC</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/hardware.js"></script>
+  <script defer src="/storage.js"></script>
+  <script defer src="/apu-links.js"></script>
+  <script defer src="/pcie-links.js"></script>
+  <script defer src="/app.js?v=__APP_REVISION__"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="host-heading">
+        <p class="brand"><span class="mark" aria-hidden="true">▰</span> Stan PC</p>
+        <h1 id="host">Podgląd wydajności</h1>
+        <p id="subtitle" class="muted" hidden></p>
+      </div>
+      <div class="top-actions">
+        <form id="address-form" class="address-form">
+          <label for="address">Adres IP komputera</label>
+          <div class="address-row">
+            <input id="address" type="text" inputmode="decimal" maxlength="15" required spellcheck="false">
+            <button type="submit">Otwórz</button>
+          </div>
+          <p id="address-error" role="status" class="address-error" hidden></p>
+        </form>
+        <p id="status" role="status" class="status">Oczekiwanie na kod</p>
+        <button id="disconnect" type="button" hidden>Rozłącz</button>
+      </div>
+    </header>
+
+    <section id="login" class="card login">
+      <h2>Połącz z komputerem</h2>
+      <p class="muted">Skopiuj kod dostępu z okna Stan PC na monitorowanym komputerze.</p>
+      <form id="login-form">
+        <label for="token">Kod dostępu</label>
+        <div class="form-row">
+          <input id="token" type="password" maxlength="128" required autocomplete="off" spellcheck="false">
+          <button type="submit" class="primary">Połącz</button>
+        </div>
+        <label class="remember-code" for="remember-code">
+          <input id="remember-code" type="checkbox">
+          Zapamiętaj kod na tym urządzeniu
+        </label>
+      </form>
+    </section>
+
+    <div id="dashboard" hidden>
+      <section id="metrics" class="metrics" aria-label="Wydajność">
+        <article id="cpu-card" class="card metric cpu-metric">
+          <div class="metric-head">
+            <div><h2 id="cpu-heading">Procesor</h2><p id="cpu-model" class="muted"></p></div>
+            <div class="cpu-values">
+              <div><span class="apu-load-label" id="apu-cpu-label" hidden>CPU</span><strong id="cpu" class="value">—</strong></div>
+              <div id="apu-load" hidden><span id="igpu-name" class="apu-load-label">iGPU</span><strong id="igpu-usage" class="value">—</strong></div>
+            </div>
+          </div>
+          <div id="apu-hardware" class="hardware cpu-hardware">
+            <div id="cpu-board" class="hardware-scene cpu-board">
+              <svg id="cpu-traces" class="board-traces" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div class="cpu-silicon">
+                <div id="cpu-electrons" class="cpu-die-grid" role="group" aria-label="Obciążenie rdzeni procesora"></div>
+                <div id="igpu-electrons" class="igpu-die-grid" aria-hidden="true" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div class="component-readings">
+            <p id="cpu-info" class="muted"></p>
+            <div class="temperature-readings">
+              <div class="temperature"><span>Temp. CPU</span><strong id="cpu-temp">—</strong></div>
+              <div id="igpu-temperature" class="temperature" hidden><span>Temp. iGPU</span><strong id="igpu-temp">—</strong></div>
+            </div>
+          </div>
+          <p id="cpu-core-detail" class="muted cpu-core-detail">Wybierz blok na matrycy, aby zobaczyć jego obciążenie.</p>
+          <div class="apu-charts">
+            <canvas id="cpu-chart" aria-label="Użycie procesora w ostatnich 2 minutach" role="img"></canvas>
+            <canvas id="igpu-chart" aria-label="Użycie iGPU w ostatnich 2 minutach" role="img" hidden></canvas>
+          </div>
+          <div class="apu-rankings">
+            <section><h3>Top 3 · CPU</h3><div id="top-cpu" class="process-ranking"></div></section>
+            <section id="igpu-ranking" hidden><h3>Top 3 · iGPU</h3><div id="top-igpu" class="process-ranking"></div></section>
+          </div>
+        </article>
+        <article id="gpu-card" class="card metric gpu-metric" hidden>
+          <div class="metric-head">
+            <div><h2 id="gpu-name">GPU / VRAM</h2><p id="gpu-activity" class="muted"></p></div>
+            <div class="gpu-vram"><span class="apu-load-label">VRAM</span><strong id="vram" class="value">—</strong></div>
+          </div>
+          <div id="gpu-hardware" class="hardware" aria-hidden="true">
+            <div id="gpu-board" class="hardware-scene gpu-board">
+              <svg id="gpu-traces" class="board-traces" preserveAspectRatio="none"></svg>
+              <div id="gpu-electrons" class="chip-die">
+                <svg id="gpu-die-traces" class="board-traces die-traces" preserveAspectRatio="none"></svg>
+              </div>
+              <div id="vram-top" class="vram-row"></div>
+              <div id="vram-bottom" class="vram-row"></div>
+              <span id="pcie-contact" aria-hidden="true"></span>
+            </div>
+          </div>
+          <div class="component-readings">
+            <p id="vram-info" class="muted"></p>
+            <div class="temperature"><span>Temp. GPU</span><strong id="gpu-temp">—</strong></div>
+          </div>
+          <p id="pcie-info" class="muted pcie-info" hidden></p>
+          <div class="gpu-rankings">
+            <section><h3>Top 3 · GPU</h3><div id="top-gpu" class="process-ranking"></div></section>
+            <section><h3>Top 3 · VRAM</h3><div id="top-vram" class="process-ranking"></div></section>
+          </div>
+          <p class="muted gpu-rank-scope">Rankingi obejmują wszystkie układy graficzne komputera.</p>
+          <label id="gpu-select-label" for="gpu-select" hidden>Karta graficzna
+            <select id="gpu-select"></select>
+          </label>
+        </article>
+        <article class="card metric ram-metric">
+          <div class="metric-head">
+            <div><h2>Pamięć RAM</h2><p id="ram-info" class="muted"></p></div>
+            <strong id="ram" class="value">—</strong>
+          </div>
+          <div id="ram-hardware" class="hardware" aria-hidden="true">
+            <div id="ram-board" class="hardware-scene ram-board">
+              <div class="ram-stick"><div id="ram-first" class="ram-slots"></div><div id="ram-electrons-first" class="ram-electrons electron-field"></div></div>
+              <div class="ram-stick"><div id="ram-second" class="ram-slots"></div><div id="ram-electrons-second" class="ram-electrons electron-field"></div></div>
+              <span id="ram-contact-first" class="ram-contact"></span>
+              <span id="ram-contact-second" class="ram-contact"></span>
+            </div>
+          </div>
+          <p id="igpu-ram-info" class="muted igpu-ram-info" hidden></p>
+          <canvas id="ram-chart" aria-label="Użycie pamięci w ostatnich 2 minutach" role="img"></canvas>
+          <h3>Top 3 · RAM</h3>
+          <div id="top-ram" class="process-ranking"></div>
+        </article>
+        <article class="card metric storage-metric">
+          <div class="metric-head">
+            <div><h2>Dyski · NVMe</h2></div>
+          </div>
+          <div id="storage-hardware" class="hardware">
+            <div class="hardware-scene storage-board">
+              <svg class="storage-art" viewBox="0 0 410 1254" preserveAspectRatio="none" aria-hidden="true">
+                <image href="/storage-board.png" width="1254" height="1254" transform="translate(1188 0) rotate(90)"/>
+              </svg>
+              <svg id="storage-bus" class="board-traces storage-bus" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div id="storage-chips" class="storage-chips" role="group" aria-label="Modele dysków fizycznych"></div>
+            </div>
+          </div>
+          <div class="storage-legend">
+            <div class="storage-readout"><span>Odczyt ↓ M.2</span><strong id="storage-read">—</strong></div>
+            <div class="storage-readout"><span>Zapis ↑ M.2</span><strong id="storage-write">—</strong></div>
+          </div>
+          <p id="storage-note" class="muted storage-note">Jedna kostka na module NVMe odpowiada jednemu dyskowi fizycznemu.</p>
+          <h3>Top 3 · zapis procesów</h3>
+          <div id="top-write" class="process-ranking"></div>
+        </article>
+        <svg id="apu-links" class="apu-links" aria-hidden="true" hidden></svg>
+        <svg id="pcie-links" class="apu-links" aria-hidden="true" hidden></svg>
+      </section>
+
+      <div class="details">
+        <section class="card detail disk-detail">
+          <h2>Dyski fizyczne</h2>
+          <div class="table-wrap">
+            <table class="disk-table">
+              <colgroup><col></colgroup>
+              <colgroup span="2"></colgroup>
+              <colgroup span="2"></colgroup>
+              <colgroup span="2"></colgroup>
+              <thead>
+                <tr>
+                  <th scope="col" rowspan="2">Dysk</th>
+                  <th scope="colgroup" colspan="2">Teraz</th>
+                  <th scope="colgroup" colspan="2">Dzisiaj</th>
+                  <th scope="colgroup" colspan="2">Od startu</th>
+                </tr>
+                <tr>
+                  <th scope="col">Odczyt</th>
+                  <th scope="col">Zapis</th>
+                  <th scope="col">Odczyt</th>
+                  <th scope="col">Zapis</th>
+                  <th scope="col">Odczyt</th>
+                  <th scope="col">Zapis</th>
+                </tr>
+              </thead>
+              <tbody id="drives"></tbody>
+            </table>
+          </div>
+          <p id="disk-daily-note" class="muted" hidden></p>
+          <details><summary>Miejsce na woluminach</summary><div id="volumes"></div></details>
+        </section>
+        <section class="card detail network">
+          <h2>Sieć</h2>
+          <p id="interface" class="muted"></p>
+          <div class="net-channel download">
+            <p class="pair"><span>↓ Pobieranie</span><strong id="net-in">—</strong></p>
+            <canvas id="download-chart" aria-label="Pobieranie w ostatnich 2 minutach" role="img"></canvas>
+          </div>
+          <div class="net-channel upload">
+            <p class="pair"><span>↑ Wysyłanie</span><strong id="net-out">—</strong></p>
+            <canvas id="upload-chart" aria-label="Wysyłanie w ostatnich 2 minutach" role="img"></canvas>
+          </div>
+        </section>
+      </div>
+
+      <section id="process-card" class="card process-card">
+        <div class="process-head">
+          <div><h2>Wszystkie procesy</h2><p id="process-count" class="muted"></p></div>
+          <label for="filter">Szukaj procesu lub PID<input id="filter" type="search" placeholder="np. chrome"></label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col"><button data-sort="name">Nazwa</button></th>
+                <th scope="col"><button data-sort="pid">PID</button></th>
+                <th scope="col" aria-sort="descending"><button data-sort="cpu">CPU</button></th>
+                <th scope="col"><button data-sort="ram">RAM (RSS)</button></th>
+              </tr>
+            </thead>
+            <tbody id="processes"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

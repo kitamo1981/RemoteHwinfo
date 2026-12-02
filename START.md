@@ -1,0 +1,116 @@
+# Stan PC
+
+Panel do podglądu wydajności komputera przez przeglądarkę w sieci lokalnej. Uruchom program tylko na komputerze, który chcesz monitorować.
+
+## Uruchomienie na Windows 11
+
+1. Rozpakuj cały ZIP w zapisywalnym katalogu na monitorowanym komputerze. Otwórz **Instaluj.cmd**, aby sprawdzić pliki i przygotować zależności. Jeśli brakuje zgodnego Pythona, skrypt instaluje Python 3.12 dla bieżącego użytkownika przez WinGet. WinGet może wyświetlić własną prośbę o potwierdzenie.
+2. Uruchom **Uruchom.cmd**. Ten skrypt też sprawdza pliki i przygotowuje zależności, jeśli trzeba. Jeśli pojawi się lista adresów, wybierz adres karty, za pomocą której komputer łączy się z domowym routerem.
+3. Na drugim komputerze otwórz adres wyświetlony w oknie programu i wpisz wyświetlony kod. Dla hosta pod adresem `192.168.1.108` byłby to `http://192.168.1.108:8780/`.
+4. Zatrzymaj panel przez **Ctrl+C** lub zamknięcie okna. Jeśli używasz kodu tymczasowego, po ponownym uruchomieniu odczytaj nowy kod z okna programu.
+
+## Uruchomienie na Linuksie
+
+Rozpakuj ZIP na monitorowanym komputerze i wejdź do katalogu **Stan-PC**. Na Ubuntu i Debianie instalator może doinstalować Python i obsługę środowiska wirtualnego przez APT, używając `sudo` w razie potrzeby. Na innych dystrybucjach wymagany jest Python 3.10 lub nowszy z modułami `venv` i `ensurepip`.
+
+```bash
+bash instaluj.sh
+```
+
+Po instalacji uruchom monitor. Możesz także od razu użyć `uruchom.sh`, który wykona kontrolę i instalację brakujących zależności przed startem.
+
+```bash
+bash uruchom.sh --bind 192.168.1.35
+```
+
+Wpisz adres monitorowanego komputera w miejsce `192.168.1.35`. Otwórz na drugim komputerze adres pokazany w terminalu i wpisz kod. Po zapisaniu `host_ip` w **konfiguracja.json** możesz pominąć `--bind`. Proces działa bez pulpitu graficznego. W terminalu zatrzymasz go przez **Ctrl+C**.
+
+Aby monitor działał dalej po wylogowaniu z SSH, uruchom poniższe polecenia w katalogu **Stan-PC**.
+
+```bash
+umask 077
+nohup bash uruchom.sh --bind 192.168.1.35 </dev/null >stan-pc.log 2>&1 &
+echo $! >stan-pc.pid
+```
+
+Adres i kod dostępu odczytasz poleceniem `cat stan-pc.log`. Aby zatrzymać działającą instancję, użyj `kill "$(cat stan-pc.pid)"`. Zatrzymanie przez SIGTERM zapisuje dzienne odczyty dysków.
+
+Na Linuksie odczyty NVIDIA wymagają działającego `nvidia-smi`. CPU, RAM, procesy, dyski i sieć są odczytywane lokalnie przez monitor. Temperatura CPU i iGPU na Linuksie pochodzi z czujników udostępnionych przez sterowniki w `/sys`. Rankingi procesów GPU korzystają z liczników Windows.
+
+## Co sprawdza instalator
+
+Instalator sprawdza, czy pliki programu, panelu i grafik z listy `wymagane-pliki.txt` istnieją i mają treść. Komunikat wypisuje brakujące pliki. Odzyskasz je, ponownie rozpakowując pełny ZIP. Instalator używa istniejącego zgodnego Pythona i instaluje potrzebną wersję psutil w środowisku aplikacji (`.venv` na Windowsie, `.venv-linux` na Linuksie). Pobranie zależności wymaga dostępu do repozytorium pakietów.
+
+Dodatkowe odczyty NVIDIA przez `nvidia-smi` i temperatury przez Libre Hardware Monitor zależą od sprzętu i konfiguracji. Instalator przygotowuje podstawowy monitor i pozostawia sterowniki, zaporę oraz `konfiguracja.json` bez zmian.
+
+## Adres IP i dostęp
+
+W przeglądarce pole **Adres IP komputera** pozwala przejść do innego komputera ze Stan PC. Wpisz sam adres IPv4 i kliknij **Otwórz**. Każdy monitorowany komputer musi mieć uruchomiony panel i własny kod dostępu.
+
+Aby zapisać ustawienia na monitorowanym komputerze, skopiuj plik **konfiguracja.przyklad.json** jako **konfiguracja.json** w folderze programu. Przykład dla hosta `192.168.1.108` i jednego odbiorcy:
+
+```json
+{
+  "host_ip": "192.168.1.108",
+  "viewer_ips": ["192.168.1.71"]
+}
+```
+
+- **host_ip** wskazuje adres karty na monitorowanym komputerze. Ustaw `null`, aby aplikacja nadal sama wybrała kartę lub wyświetliła wybór.
+- **viewer_ips** zawiera adresy komputerów, którym pozwalasz otworzyć panel w tej samej podsieci. Pusta lista `[]` zezwala na połączenia z całej podsieci, nadal z kodem. Na komputerze monitorowanym panel możesz otworzyć również przy ustawionej liście odbiorców.
+- Zrestartuj aplikację po zmianie pliku. Zaktualizuj wpisy, jeśli router przydzieli urządzeniom inne adresy.
+
+## Stały kod dostępu
+
+Na monitorowanym komputerze skopiuj wyświetlony 32-znakowy kod do pola `access_code` w pliku **konfiguracja.json**, w katalogu programu. Jeśli konfiguracja jeszcze nie istnieje, użyj pliku z przykładem i zmień adres na aktualny lub ustaw `host_ip` na `null`. Zrestartuj aplikację. Wartość `null` lub pominięcie pola oznacza nowy kod przy każdym uruchomieniu.
+
+Na komputerze z przeglądarką wpisz kod i zaznacz **Zapamiętaj kod na tym urządzeniu**. Od tej pory przeglądarka użyje go automatycznie pod tym samym adresem panelu. Przycisk **Rozłącz** usuwa zapisany kod w tej przeglądarce. Plik z kodem przechowuj na monitorowanym komputerze.
+
+## Gdy drugi komputer nie może się połączyć
+
+Sprawdź, czy oba urządzenia są w tej samej podsieci i czy adres jest aktualny. Najpierw otwórz adres panelu w przeglądarce na monitorowanym komputerze. Jeśli działa tylko tam, sprawdź Zaporę Windows oraz profil sieci. Na sieci gościnnej router może blokować komunikację między urządzeniami.
+
+W zaufanej sieci domowej z profilem **Prywatna** możesz dodać regułę przychodzącą dla TCP 8780. Poniższe polecenie uruchom jako administrator w PowerShellu. Zastąp `192.168.1.108` adresem wyświetlonym przez panel.
+
+```powershell
+New-NetFirewallRule -DisplayName 'Stan PC LAN' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8780 -LocalAddress 192.168.1.108 -RemoteAddress LocalSubnet -Profile Private
+```
+
+Przy ustawionej liście odbiorców możesz też zawęzić regułę zapory do ich adresów. Wstaw ich IPv4 w miejsce `LocalSubnet`. Regułę usuniesz poleceniem `Remove-NetFirewallRule -DisplayName 'Stan PC LAN'`.
+
+Panel używa HTTP, więc używaj go w zaufanej sieci domowej. Nie przekierowuj portu na routerze.
+
+## Jak odczytywać dane
+
+- CPU, RAM, lista procesów oraz transfery odświeżają się co 2 sekundy. Wykresy CPU, RAM, pobierania i wysyłania pokazują ostatnie 2 minuty od otwarcia panelu.
+- Segmenty odwzorowują łączne użycie VRAM i RAM. Animacja GPU przyspiesza według aktywności GPU, animacja CPU według użycia procesora, a ruch w RAM według jego zajętości. Panel respektuje preferencję ograniczenia ruchu ustawioną w systemie.
+- **Rdzenie i temperatury**. Wybierz blok na matrycy CPU, aby zobaczyć jego obciążenie i odczyty poszczególnych wątków. Gdy system nie udostępnia przypisania wątków do rdzeni, matryca pokazuje wątki logiczne. Widok CPU + iGPU pokazuje temperatury CPU i iGPU osobno.
+  - **Windows**. Uruchom [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) na monitorowanym komputerze i pozostaw go włączonego. Stan PC odczytuje z WMI temperaturę pakietu CPU, a przy jej braku korzysta z dostępnych czujników rdzeni. Dla iGPU używa czujnika GPU Core lub GPU Package przypisanego do wykrytego adaptera. Dla kart NVIDIA pierwszeństwo ma `nvidia-smi`.
+  - **Linux**. Temperaturę CPU Stan PC odczytuje między innymi z `coretemp` (Intel) i `k10temp` (AMD). Temperatura Radeona 780M pochodzi z czujnika amdgpu. Intel UHD 610 otrzymuje temperaturę, jeśli sterownik udostępnia czujnik samego iGPU. NVIDIA korzysta z `nvidia-smi`.
+  - **Kreska** oznacza brak dostępnego, jednoznacznego odczytu. Temperatura całego CPU nie zastępuje odczytu iGPU.
+- Rankingi CPU, RAM, GPU i VRAM pokazują po trzy osobne procesy. CPU procesu podano w procentach łącznego czasu dostępnego na wszystkich wątkach logicznych. RAM oznacza RSS, czyli pamięć rezydentną, która może obejmować strony współdzielone między procesami.
+- **GPU NVIDIA** korzysta z `nvidia-smi` oraz, gdy karta została jednoznacznie dopasowana, z liczników WDDM danego adaptera. WDDM uzupełnia użycie silników GPU (np. kodera wideo) i zajętość pamięci dedykowanej. Animacja uwydatnia niskie dodatnie obciążenie, a procent pokazuje odczyt. Rankingi GPU i VRAM korzystają z liczników Windows (WDDM), odpytywanych w tle co kilka sekund. Ranking GPU bierze największe użycie pojedynczego silnika danego procesu na wszystkich kartach. Ranking VRAM sumuje pamięć dedykowaną procesu z dostępnych kart. Jeżeli system nie udostępnia liczników, ranking to sygnalizuje.
+- **Grafika zintegrowana**. Gdy nie wykryto karty NVIDIA, panel **CPU + iGPU** pokazuje m.in. Intel UHD Graphics 610 z Pentium Gold G6405 i Radeon 780M z Ryzen 7 8745H/HS. W Windows monitor rozpoznaje także adaptery Intel UHD, HD i Iris Xe identyfikowane przez sterownik. Odczyty obciążenia i pamięci współdzielonej wymagają dopasowania liczników WDDM do adaptera. Na Linuksie Radeon 780M korzysta z odczytów amdgpu i pokazuje wartość GTT, gdy jest dostępna. Brak odczytu jest oznaczony kreską. Gdy monitor nie rozpozna żadnej grafiki, widoczne są panele CPU, RAM i dysków.
+- Po wykryciu karty NVIDIA główny rząd przełącza się na układ CPU, niezależna karta GPU, RAM i NVMe. Dwie pary ścieżek PCIe wiodą od ramki procesora do złącza karty. Turkus oznacza ruch do GPU, fiolet ruch od GPU. Kierunki reagują na osobne odczyty NVML, gdy sterownik je udostępnia. Przy braku odczytu animacja tego kierunku odzwierciedla aktywność GPU.
+- W widoku APU impulsy biegną od krawędzi ramki po trzech miedzianych wiązkach (4, 3 i 2 ścieżki) do złączy RAM. Osobna para ścieżek prowadzi do złącza M.2. Ich tempo odzwierciedla obciążenie iGPU. Łącze SSD uaktywnia się według zmierzonego odczytu lub zapisu, osobno dla obu kierunków. Impulsy ilustrują odczyty licznika, a nie przebieg elektryczny magistrali.
+- Na grafice modułu NVMe jedna kostka odpowiada jednemu wykrytemu dyskowi fizycznemu, również gdy jest to HDD lub SSD SATA. Przy odczycie turkusowe impulsy biegną od kości do złącza M.2. Przy zapisie bursztynowe impulsy biegną od złącza do kości. Oba kierunki mogą być widoczne jednocześnie. Pionowy moduł ma tę samą wysokość co pozostałe ilustracje. Przy większej liczbie dysków kości układają się w dwóch kolumnach. Pełny model dysku jest widoczny po wskazaniu kości lub w tabeli.
+- Pod grafiką dysku **Top 3 · zapis procesów** pokazuje bieżącą prędkość zapisu trzech procesów według liczników I/O. W Windows licznik procesu obejmuje również inne rodzaje zapisu I/O (np. sieciowy) i nie wskazuje konkretnego dysku. Tabela dysków pokazuje osobno liczniki ich fizycznych urządzeń.
+- Karta **Dyski fizyczne** pokazuje urządzenia zgłoszone przez Windows wraz z bieżącymi transferami odczytu i zapisu oraz łączną liczbą bajtów od startu systemu według liczników urządzenia. Jeśli system włączył lub wyzerował licznik później, suma dotyczy okresu od tego momentu. Brak licznika oznacza kreskę, a zerowa aktywność jest wyświetlana jako zero. Miejsce zajęte i pojemność woluminów znajdują się w rozwijanej sekcji. Przy woluminie rozłożonym na kilka SSD transfery dotyczą każdego urządzenia z osobna.
+- Kolumna **Dzisiaj** sumuje odczyt i zapis od lokalnej północy monitorowanego komputera. Stan jest zapisywany lokalnie co kilka minut i przy zamknięciu klawiszami Ctrl+C. Gwiazdka oznacza pomiar częściowy, np. po pierwszym uruchomieniu w środku dnia lub po przerwie obejmującej północ. Gdy próbki są z obu stron północy, różnica z tego krótkiego przedziału jest dzielona proporcjonalnie do czasu.
+- Gdy transfery wszystkie pokazują kreskę mimo obciążenia, uruchom `diskperf -y` w wierszu polecenia jako administrator i ponownie uruchom Windows, jeśli wymaga tego komunikat.
+- **Sieć** pokazuje pobieranie i wysyłanie w Mb/s dla karty używanej przez panel. Transfery dysków są podawane w bajtach na sekundę.
+
+Ręczny start ze wskazaniem adresu (PowerShell, po pierwszym uruchomieniu):
+
+```powershell
+.\.venv\Scripts\python.exe monitor.py --bind 192.168.1.108
+```
+
+Do podglądu wyłącznie na monitorowanym komputerze użyj `--bind 127.0.0.1`.
+
+## Dokumentacja
+
+- [psutil 7.2.2](https://psutil.readthedocs.io/stable/)
+- [Zapora Windows — New-NetFirewallRule](https://learn.microsoft.com/powershell/module/netsecurity/new-netfirewallrule)
+- [Microsoft — GPU w Menedżerze zadań](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)
+- [NVIDIA — pomiary z nvidia-smi](https://nvidia.custhelp.com/app/answers/detail/a_id/4137)

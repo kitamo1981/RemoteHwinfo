@@ -1,0 +1,769 @@
+"""Read-only local network performance dashboard."""
+import argparse
+import csv
+import hashlib
+import ipaddress
+import json
+import math
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import psutil
+from daily_disks import DailyDiskIO
+from nvml_pcie import read_pcie
+
+ROOT = Path(__file__).resolve().parent
+CONFIG = ROOT / "konfiguracja.json"
+PORT = 8780
+LAN_RANGES = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/hardware.js": ("hardware.js", "text/javascript; charset=utf-8"),
+    "/hardware-atlas.png": ("hardware-atlas.png", "image/png"),
+    "/storage.js": ("storage.js", "text/javascript; charset=utf-8"),
+    "/storage-board.png": ("storage-board.png", "image/png"),
+    "/cpu-wafer.png": ("cpu-wafer.png", "image/png"),
+    "/cpu-package.png": ("cpu-package.png", "image/png"),
+    "/apu-links.js": ("apu-links.js", "text/javascript; charset=utf-8"),
+    "/pcb-texture.png": ("pcb-texture.png", "image/png"),
+    "/apu-board.png": ("apu-board.png", "image/png"),
+    "/desktop-gpu.png": ("desktop-gpu.png", "image/png"),
+    "/pcie-links.js": ("pcie-links.js", "text/javascript; charset=utf-8"),
+}
+
+
+def load_config(path):
+    if not path.exists():
+        return None, frozenset(), None
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code"}:
+        raise ValueError("Użyj pól host_ip, viewer_ips i access_code.")
+    host = data.get("host_ip")
+    viewers = data.get("viewer_ips", [])
+    if host is not None and not isinstance(host, str):
+        raise ValueError("host_ip musi być adresem IPv4 zapisanym jako tekst lub null.")
+    if not isinstance(viewers, list) or not all(isinstance(ip, str) for ip in viewers):
+        raise ValueError("viewer_ips musi być listą adresów IPv4 zapisanych jako tekst.")
+    code = data.get("access_code")
+    if code is not None and (not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32}", code)):
+        raise ValueError("Do access_code skopiuj 32-znakowy kod wyświetlony w Stan PC albo wpisz null.")
+    return (ipaddress.IPv4Address(host) if host is not None else None,
+            frozenset(map(ipaddress.IPv4Address, viewers)), code)
+
+
+def local_networks():
+    active = psutil.net_if_stats()
+    interfaces = {}
+    for name, addresses in psutil.net_if_addrs().items():
+        if name in active and not active[name].isup:
+            continue
+        for address in addresses:
+            if address.family != socket.AF_INET or not address.netmask:
+                continue
+            ip = ipaddress.IPv4Address(address.address)
+            if ip.is_loopback or any(ip in network for network in LAN_RANGES):
+                network = ipaddress.IPv4Network((str(ip), address.netmask), strict=False)
+                interfaces[ip] = (name, network)
+    return interfaces
+
+
+def read_rates(current, previous, seconds, fields):
+    if current is None or previous is None or seconds <= 0:
+        return None
+    return [round(max(0, getattr(current, field) - getattr(previous, field)) / seconds) for field in fields]
+
+
+def read_gpus():
+    executable = shutil.which("nvidia-smi")
+    if not executable and os.name == "nt":
+        candidate = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
+        if candidate.is_file():
+            executable = str(candidate)
+    if not executable:
+        return []
+    query = "uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu"
+    result = subprocess.run(
+        [executable, f"--query-gpu={query}", "--format=csv,noheader,nounits"],
+        capture_output=True, text=True, errors="replace", timeout=4, check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+    def number(value):
+        return int(value) if value.isdecimal() else None
+
+    gpus = []
+    for row in csv.reader(result.stdout.splitlines(), skipinitialspace=True):
+        if len(row) == 6:
+            uuid, name, usage, used, total, temperature = (field.strip() for field in row)
+            rx, tx = read_pcie(uuid)
+            gpus.append(dict(name=name, usage=number(usage), used=number(used),
+                             total=number(total), temperature=number(temperature), pcie_rx=rx, pcie_tx=tx))
+    return gpus
+
+
+def cpu_model():
+    if os.name == "nt":
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+        except OSError:
+            return ""
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            name, _, value = line.partition(":")
+            if name.strip() == "model name":
+                return value.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def windows_core_groups():
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessorInfo(ctypes.Structure):
+        _fields_ = [("mask", ctypes.c_size_t), ("relationship", wintypes.DWORD),
+                    ("details", ctypes.c_uint64 * 2)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    if kernel.GetActiveProcessorGroupCount() != 1:
+        return []
+    get_info = kernel.GetLogicalProcessorInformation
+    get_info.argtypes = [ctypes.POINTER(ProcessorInfo), ctypes.POINTER(wintypes.DWORD)]
+    get_info.restype = wintypes.BOOL
+    size = wintypes.DWORD()
+    get_info(None, ctypes.byref(size))
+    count = size.value // ctypes.sizeof(ProcessorInfo)
+    if not count:
+        return []
+    records = (ProcessorInfo * count)()
+    if not get_info(records, ctypes.byref(size)):
+        return []
+    masks = [record.mask for record in records if record.relationship == 0 and record.mask]
+    active_bits = sorted({bit for mask in masks for bit in range(64) if mask & (1 << bit)})
+    return sorted(tuple(index for index, bit in enumerate(active_bits) if mask & (1 << bit)) for mask in masks)
+
+
+def physical_loads(logical_loads, groups):
+    if not groups or sorted(index for group in groups for index in group) != list(range(len(logical_loads))):
+        return None
+    return [round(sum(logical_loads[index] for index in group) / len(group), 1) for group in groups]
+
+
+def linux_core_groups():
+    groups = {}
+    try:
+        ids = re.findall(r"^cpu(\d+)\s", Path("/proc/stat").read_text(), re.MULTILINE)
+        for index, cpu_id in enumerate(ids):
+            siblings = Path(f"/sys/devices/system/cpu/cpu{cpu_id}/topology/thread_siblings_list").read_text().strip()
+            groups.setdefault(siblings, []).append(index)
+    except OSError:
+        return []
+    return list(groups.values())
+
+
+def physical_disk_id(name):
+    match = re.search(r"PhysicalDrive(\d+)$", name, re.IGNORECASE)
+    return f"PhysicalDrive{int(match[1])}" if match else name
+
+
+def windows_json(command):
+    powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    result = subprocess.run(
+        [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+         "$ErrorActionPreference = 'Stop'; " + command],
+        capture_output=True, encoding="utf-8-sig", timeout=8, check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return json.loads(result.stdout)
+
+
+def read_disk_inventory():
+    disks = windows_json(
+        "$disks = @(Get-CimInstance Win32_DiskDrive | Select-Object DeviceID, Model); "
+        "ConvertTo-Json -InputObject $disks -Compress"
+    )
+    return {
+        physical_disk_id(item["DeviceID"]): (item["Model"] or "").strip()
+        for item in disks if item["DeviceID"]
+    }
+
+
+def read_gpu_identifiers():
+    cards = windows_json(
+        "$cards = @(Get-PnpDevice -Class Display -PresentOnly | ForEach-Object { "
+        "$id = Get-PnpDeviceProperty -InstanceId $_.InstanceId "
+        "-KeyName '{60B193CB-5276-4D0F-96FC-F173ABAD3EC6} 2' -ErrorAction SilentlyContinue; "
+        "[pscustomobject]@{name = $_.FriendlyName; device = $_.InstanceId; "
+        "luid = $(if ($id -and $id.Data) { ([uint64]$id.Data).ToString('x16') })} }); "
+        "ConvertTo-Json -InputObject $cards -Compress"
+    )
+    return cards
+
+
+def gpu_process_counters():
+    return windows_json(
+        "$engines = $null; $memory = $null; $adapters = $null; $sensors = @(); $hardware = @(); "
+        "try { $engines = @(Get-CimInstance Win32_PerfRawData_GPUPerformanceCounters_GPUEngine | "
+        "Select-Object Name, RunningTime, Timestamp_Sys100NS) } catch {}; "
+        "try { $memory = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory | "
+        "Select-Object Name, DedicatedUsage) } catch {}; "
+        "try { $adapters = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory | "
+        "Select-Object Name, DedicatedUsage, SharedUsage) } catch {}; "
+        "try { $sensors = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor "
+        "-Filter \"SensorType='Temperature'\" | Select-Object Name, Parent, Value); "
+        "$hardware = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Hardware | Select-Object Name, Identifier) } catch {}; "
+        "ConvertTo-Json -InputObject @{engines = $engines; memory = $memory; adapters = $adapters; "
+        "sensors = $sensors; hardware = $hardware} -Depth 3 -Compress"
+    )
+
+
+LUID = re.compile(r"luid_0x([\da-f]+)_0x([\da-f]+)", re.IGNORECASE)
+
+
+def adapter_luid(name):
+    match = LUID.search(name or "")
+    return f"{int(match[1], 16):08x}{int(match[2], 16):08x}" if match else None
+
+
+def gpu_process_usage(counters, previous_engines):
+    engine_data = counters["engines"]
+    memory_data = counters["memory"]
+    engines = {} if engine_data is not None else None
+    usage = {} if engines is not None and previous_engines is not None else None
+    memory = {} if memory_data is not None else None
+    adapter_engines = {}
+    adapters = {}
+    for row in engine_data or []:
+        name = row["Name"]
+        pid = re.match(r"pid_(\d+)_", name or "")
+        if not pid or row["RunningTime"] is None or row["Timestamp_Sys100NS"] is None:
+            continue
+        running, timestamp = int(row["RunningTime"]), int(row["Timestamp_Sys100NS"])
+        engines[name] = (running, timestamp)
+        if usage is not None and name in previous_engines:
+            old_running, old_timestamp = previous_engines[name]
+            if timestamp > old_timestamp and running >= old_running:
+                process = int(pid[1])
+                active = min(100, 100 * (running - old_running) / (timestamp - old_timestamp))
+                usage[process] = max(usage.get(process, 0), active)
+                engine = re.search(r"_phys_\d+_eng_\d+", name)
+                adapter = adapter_luid(name)
+                if adapter and engine:
+                    key = (adapter, engine[0])
+                    adapter_engines[key] = adapter_engines.get(key, 0) + active
+                    processes = adapters.setdefault(adapter, {}).setdefault("processes", {})
+                    processes[process] = max(processes.get(process, 0), active)
+    for row in memory_data or []:
+        pid = re.match(r"pid_(\d+)_", row["Name"] or "")
+        if pid and row["DedicatedUsage"]:
+            process = int(pid[1])
+            memory[process] = memory.get(process, 0) + int(row["DedicatedUsage"])
+    for (adapter, _), load in adapter_engines.items():
+        metrics = adapters.setdefault(adapter, {})
+        metrics["usage"] = max(metrics.get("usage", 0), round(min(100, load), 1))
+    for row in counters.get("adapters") or []:
+        adapter = adapter_luid(row["Name"])
+        if adapter:
+            metrics = adapters.setdefault(adapter, {})
+            for field, key in (("DedicatedUsage", "dedicated_bytes"), ("SharedUsage", "shared_bytes")):
+                if row.get(field) is not None:
+                    metrics[key] = metrics.get(key, 0) + int(row[field])
+            if "dedicated_bytes" in metrics:
+                metrics["used"] = metrics["dedicated_bytes"] / 1048576
+    return {"gpu": usage, "vram": memory}, engines, adapters
+
+
+def device_name(name):
+    return re.sub(r"^(nvidia|advanced micro devices|amd)\s+", "", (name or "").strip().casefold())
+
+
+def temperature_device_name(name):
+    return device_name(re.sub(r"\s*\((?:r|tm)\)", "", name or "", flags=re.IGNORECASE))
+
+
+def valid_temperature(value):
+    return isinstance(value, (int, float)) and math.isfinite(value) and 0 < value <= 200
+
+
+def read_temperatures(counters):
+    cpu_labels = ("core (tdie)", "core (tctl/tdie)", "cpu package", "core (tctl)",
+                  "core max", "core", "core average")
+    gpu_labels = ("gpu core", "gpu package")
+    cpu = {}
+    gpu = {}
+    hardware = {row["Identifier"]: row["Name"] for row in counters.get("hardware") or []}
+    for row in counters.get("sensors") or []:
+        label = (row["Name"] or "").casefold()
+        parent = row["Parent"] or ""
+        value = row["Value"]
+        if not valid_temperature(value):
+            continue
+        if parent.startswith(("/amdcpu/", "/intelcpu/")):
+            if re.fullmatch(r"(?:cpu )?core #?\d+(?: \(t\d+\))?", label):
+                label = "core"
+            if label in cpu_labels:
+                readings = cpu.setdefault(parent, {})
+                readings[label] = max(readings.get(label, 0), value)
+        if parent.startswith("/gpu-") and label in gpu_labels and parent in hardware:
+            gpu.setdefault(parent, {})[label] = value
+    gpu_by_name = {}
+    for parent, readings in gpu.items():
+        name = temperature_device_name(hardware[parent])
+        value = next(readings[label] for label in gpu_labels if label in readings)
+        gpu_by_name.setdefault(name, []).append(value)
+    cpu_value = max((next(readings[label] for label in cpu_labels if label in readings)
+                     for readings in cpu.values()), default=None)
+    return cpu_value, gpu_by_name
+
+
+def gpu_temperature(temperatures, *names):
+    keys = {temperature_device_name(name) for name in names if name}
+    readings = [value for key in keys for value in temperatures.get(key, ())]
+    return readings[0] if len(readings) == 1 else None
+
+
+def merge_gpu_metrics(gpus, identifiers, adapters, temperatures):
+    result = []
+    known = {device_name(gpu["name"]) for gpu in gpus}
+    # WDDM can still identify NVIDIA cards while nvidia-smi is unavailable.
+    fallback = [dict(name=card["name"], usage=None, used=None, total=None, temperature=None)
+                for card in identifiers if (card.get("device") or "").upper().startswith("PCI\\VEN_10DE&")
+                and card.get("name") and device_name(card["name"]) not in known]
+    for gpu in [*gpus, *fallback]:
+        name = device_name(gpu["name"])
+        matching = [card["luid"] for card in identifiers if device_name(card["name"]) == name and card.get("luid")]
+        extra = adapters.get(matching[0], {}) if len(matching) == 1 else {}
+        values = [value for value in (gpu["usage"], extra.get("usage")) if value is not None]
+        used = extra.get("used") if extra.get("used") is not None else gpu["used"]
+        temperature = gpu["temperature"]
+        if not valid_temperature(temperature):
+            temperature = gpu_temperature(temperatures, gpu["name"])
+        result.append(dict(gpu, usage=max(values, default=None), used=used, temperature=temperature))
+    return result
+
+
+def integrated_gpu_model(cpu):
+    if re.search(r"\bPentium(?:\(R\))?\s+Gold\s+G6405T?\b", cpu, re.IGNORECASE):
+        return "Intel UHD Graphics 610"
+    if re.search(r"\b8745HS?\b", cpu, re.IGNORECASE):
+        return "Radeon 780M"
+    return None
+
+
+def windows_integrated_gpu(model, cards, adapters, temperatures):
+    candidates = []
+    for card in cards:
+        name = (card.get("name") or "").strip()
+        device = (card.get("device") or "").upper()
+        if not device.startswith("PCI\\"):
+            continue
+        if re.match(r"PCI\\VEN_8086&DEV_9BA8(?:&|$)", device):
+            candidates.append(("Intel UHD Graphics 610", card))
+        elif device.startswith("PCI\\VEN_8086&"):
+            intel_name = re.sub(r"\s*\((?:r|tm)\)", "", name, flags=re.IGNORECASE)
+            if re.fullmatch(r"Intel (?:UHD|HD) Graphics(?: \d+)?|Intel Iris Xe Graphics",
+                            intel_name, re.IGNORECASE):
+                if intel_name.casefold() == "intel uhd graphics" and model == "Intel UHD Graphics 610":
+                    intel_name = model
+                candidates.append((intel_name, card))
+        elif device.startswith("PCI\\VEN_1002&"):
+            normalized = device_name(name)
+            generic_radeon = normalized in {"radeon(tm) graphics", "radeon graphics"}
+            phoenix = device.startswith("PCI\\VEN_1002&DEV_15BF&")
+            if "780m" in normalized or (model == "Radeon 780M" and (phoenix or generic_radeon)):
+                candidates.append(("Radeon 780M", card))
+
+    if model:
+        candidates = [candidate for candidate in candidates if candidate[0].casefold() == model.casefold()]
+    if not candidates:
+        return dict(name=model, temperature=gpu_temperature(temperatures, model)) if model else None
+    if len(candidates) > 1:
+        return {"name": model} if model else None
+    name, card = candidates[0]
+    luid = card.get("luid")
+    metrics = adapters.get(luid, {})
+    # Some drivers omit the display LUID. Use counters only if there is one possible adapter.
+    if not luid and len(cards) == 1 and len(adapters) == 1:
+        metrics = next(iter(adapters.values()))
+    return dict(metrics, name=name, temperature=gpu_temperature(temperatures, name, card.get("name")))
+
+
+def sysfs_text(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def sysfs_int(path):
+    try:
+        return int(sysfs_text(path), 0)
+    except ValueError:
+        return None
+
+
+def hwmon_temperature(path):
+    raw = sysfs_int(path)
+    value = raw / 1000 if raw is not None else None
+    return value if valid_temperature(value) else None
+
+
+def linux_cpu_temperature(root=Path("/sys/class/hwmon")):
+    chips = []
+    for chip in root.glob("hwmon*"):
+        driver = sysfs_text(chip / "name")
+        if driver not in {"coretemp", "k10temp", "zenpower", "k8temp", "cpu_thermal"}:
+            continue
+        package, cores = [], []
+        for sensor in chip.glob("temp*_input"):
+            label = sysfs_text(sensor.with_name(sensor.name.replace("_input", "_label"))).casefold()
+            value = hwmon_temperature(sensor)
+            if value is None:
+                continue
+            if driver == "coretemp":
+                (package if label.startswith("package id ") else cores).append(value)
+            elif driver in {"k10temp", "zenpower"}:
+                if label == "tdie":
+                    package.append(value)
+                elif label == "tctl" or (not label and sensor.name == "temp1_input"):
+                    cores.append(value)
+            else:
+                cores.append(value)
+        if package or cores:
+            chips.append(max(package or cores))
+    return max(chips, default=None)
+
+
+def linux_integrated_gpu(model, root=Path("/sys/class/drm")):
+    radeon = model == "Radeon 780M"
+    pci_id = (0x1002, 0x15bf) if radeon else (0x8086, 0x9ba8)
+    devices = [card / "device" for card in root.glob("card*") if re.fullmatch(r"card\d+", card.name)]
+    for device in devices:
+        if (sysfs_int(device / "vendor"), sysfs_int(device / "device")) != pci_id:
+            continue
+        drivers = {"amdgpu"} if radeon else {"i915", "xe"}
+        temperature = next((value for chip in (device / "hwmon").glob("hwmon*")
+                            if sysfs_text(chip / "name") in drivers
+                            if (value := hwmon_temperature(chip / "temp1_input")) is not None), None)
+        metrics = {"temperature": temperature}
+        if radeon:
+            metrics.update(usage=sysfs_int(device / "gpu_busy_percent"),
+                           gtt_bytes=sysfs_int(device / "mem_info_gtt_used"),
+                           dedicated_bytes=sysfs_int(device / "mem_info_vram_used"))
+        return metrics
+    return {}
+
+
+class Monitor:
+    def __init__(self, interface):
+        self.interface = interface
+        self.host = socket.gethostname()
+        self.cpu_model = cpu_model()
+        self.igpu_model = integrated_gpu_model(self.cpu_model)
+        self.cores = psutil.cpu_count() or 1
+        self.core_groups = windows_core_groups() if os.name == "nt" else linux_core_groups()
+        self.snapshot = None
+        self.gpus = []
+        self.volumes = []
+        self.disk_inventory = {}
+        self.gpu_processes = {"gpu": None, "vram": None}
+        self.gpu_identifiers = []
+        self.windows_metrics = ({}, None, {})
+        self.previous_processes = {}
+        self.daily_disk_io = DailyDiskIO()
+
+    def start(self):
+        for worker in (self.collect, self.collect_gpus, self.collect_volumes):
+            threading.Thread(target=worker, daemon=True).start()
+        if os.name == "nt":
+            threading.Thread(target=self.collect_disk_inventory, daemon=True).start()
+            threading.Thread(target=self.collect_gpu_processes, daemon=True).start()
+
+    def collect_gpu_processes(self):
+        previous = None
+        while True:
+            try:
+                counters = gpu_process_counters()
+                self.gpu_processes, previous, adapters = gpu_process_usage(counters, previous)
+                cpu_temp, gpu_temps = read_temperatures(counters)
+                self.windows_metrics = (adapters, cpu_temp, gpu_temps)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.gpu_processes, previous = {"gpu": None, "vram": None}, None
+                self.windows_metrics = ({}, None, {})
+            time.sleep(4)
+
+    def collect_disk_inventory(self):
+        while True:
+            try:
+                self.disk_inventory = read_disk_inventory()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+            try:
+                self.gpu_identifiers = read_gpu_identifiers()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.gpu_identifiers = []
+            time.sleep(60)
+
+    def collect_gpus(self):
+        while True:
+            try:
+                self.gpus = read_gpus()
+            except (OSError, subprocess.SubprocessError):
+                self.gpus = []
+            time.sleep(3)
+
+    def collect_volumes(self):
+        while True:
+            volumes = []
+            try:
+                for volume in psutil.disk_partitions():
+                    if not volume.fstype:
+                        continue
+                    try:
+                        usage = psutil.disk_usage(volume.mountpoint)
+                    except OSError:
+                        continue
+                    volumes.append(dict(name=volume.mountpoint, used=usage.used, total=usage.total))
+            except OSError:
+                pass
+            self.volumes = volumes
+            time.sleep(15)
+
+    def processes(self, seconds):
+        rows = []
+        samples = {}
+        # A fresh iterator cache avoids retaining a process object after PID reuse.
+        psutil.process_iter.cache_clear()
+        fields = ["pid", "name", "create_time", "cpu_times", "memory_info"]
+        if hasattr(psutil.Process, "io_counters"):
+            fields.append("io_counters")
+        for process in psutil.process_iter(fields):
+            info = process.info
+            times = info["cpu_times"]
+            cpu_total = times.user + times.system if times is not None else None
+            write_total = getattr(info.get("io_counters"), "write_bytes", -1)
+            cpu = write = None
+            if info["pid"] != 0 and info["create_time"] is not None:
+                key = (info["pid"], info["create_time"])
+                previous_cpu, previous_write = self.previous_processes.get(key, (None, -1))
+                if seconds > 0 and cpu_total is not None and previous_cpu is not None:
+                    cpu = round(min(100, max(0, (cpu_total - previous_cpu) * 100 / (seconds * self.cores))), 1)
+                if seconds > 0 and 0 <= previous_write <= write_total:
+                    write = round((write_total - previous_write) / seconds)
+                samples[key] = (cpu_total, write_total)
+            memory = info["memory_info"]
+            rows.append(dict(pid=info["pid"], name=info["name"], cpu=cpu,
+                             ram=memory.rss if memory is not None else None, write=write))
+        self.previous_processes = samples
+        return rows
+
+    def counters(self):
+        try:
+            disk = {
+                physical_disk_id(name): value
+                for name, value in (psutil.disk_io_counters(perdisk=True, nowrap=False) or {}).items()
+                if os.name == "nt" or not (Path("/sys/class/block") / name / "partition").is_file()
+            }
+            aggregate = psutil.disk_io_counters()
+        except (OSError, RuntimeError):
+            disk, aggregate = {}, None
+        try:
+            net = (psutil.net_io_counters(pernic=True) or {}).get(self.interface)
+        except (OSError, RuntimeError):
+            net = None
+        return disk, aggregate, net
+
+    def collect(self):
+        psutil.cpu_percent()
+        psutil.cpu_percent(percpu=True)
+        previous_disk, previous_aggregate, previous_net = self.counters()
+        previous_time = time.monotonic()
+        self.processes(0)
+        interval = 2
+        while True:
+            time.sleep(max(0, previous_time + interval - time.monotonic()))
+            now = time.monotonic()
+            seconds = now - previous_time
+            disk, aggregate, net = self.counters()
+            sampled = time.time()
+            boot = psutil.boot_time()
+            disk_day, daily_disks = self.daily_disk_io.update(disk, sampled, boot)
+            memory = psutil.virtual_memory()
+            inventory = self.disk_inventory
+            drives = []
+            for name in sorted(inventory.keys() | disk.keys()):
+                current = disk.get(name)
+                totals = [current.read_bytes, current.write_bytes] if current is not None else None
+                daily, partial = daily_disks.get(name, (None, False))
+                drives.append(dict(
+                    name=name, model=inventory.get(name), totals=totals,
+                    daily=daily, daily_partial=partial,
+                    rates=read_rates(current, previous_disk.get(name), seconds, ("read_bytes", "write_bytes")),
+                ))
+            logical_loads = psutil.cpu_percent(percpu=True)
+            physical = physical_loads(logical_loads, self.core_groups)
+            adapters, cpu_temp, gpu_temps = self.windows_metrics
+            gpu_identifiers = self.gpu_identifiers
+            igpu = None
+            if os.name == "nt":
+                igpu = windows_integrated_gpu(self.igpu_model, gpu_identifiers, adapters, gpu_temps)
+            else:
+                cpu_temp = linux_cpu_temperature()
+                if self.igpu_model:
+                    igpu = dict(name=self.igpu_model, **linux_integrated_gpu(self.igpu_model))
+            self.snapshot = dict(
+                host=self.host, uptime=max(0, int(sampled - boot)),
+                sampled_at=int(sampled * 1000), cpu=psutil.cpu_percent(), cpu_model=self.cpu_model,
+                cores=logical_loads, physical_cores=physical,
+                core_threads=self.core_groups if physical is not None else None,
+                cpu_temperature=cpu_temp,
+                ram=dict(used=memory.total - memory.available, total=memory.total, percent=memory.percent),
+                disk=read_rates(aggregate, previous_aggregate, seconds, ("read_bytes", "write_bytes")),
+                drives=drives, disk_day=disk_day,
+                network=read_rates(net, previous_net, seconds, ("bytes_recv", "bytes_sent")),
+                interface=self.interface, processes=self.processes(seconds),
+                gpus=merge_gpu_metrics(self.gpus, gpu_identifiers, adapters, gpu_temps),
+                igpu=igpu, gpu_processes=self.gpu_processes, volumes=self.volumes,
+            )
+            previous_disk, previous_aggregate, previous_net, previous_time = disk, aggregate, net, now
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+
+    def log_message(self, *_):
+        pass
+
+    def send_body(self, status, content_type, body):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        client = ipaddress.IPv4Address(self.client_address[0])
+        static_path = self.path.partition("?")[0]
+        if (client not in self.server.network
+                or (self.server.viewers and client not in self.server.viewers)
+                or self.headers.get("Host") not in self.server.host_headers):
+            self.send_body(403, "text/plain", b"Forbidden")
+        elif static_path in self.server.assets:
+            content_type, body = self.server.assets[static_path]
+            self.send_body(200, content_type, body)
+        elif self.path == "/api/status":
+            token = self.headers.get("Authorization", "").encode("latin-1")
+            if not secrets.compare_digest(token, self.server.authorization):
+                self.send_body(401, "application/json", b'{"error":"unauthorized"}')
+                return
+            data = self.server.monitor.snapshot
+            if data is None or time.time() * 1000 - data["sampled_at"] > 12000:
+                self.send_body(503, "application/json", b'{"error":"waiting for metrics"}')
+                return
+            self.send_body(200, "application/json", json.dumps(data).encode("utf-8"))
+        else:
+            self.send_body(404, "text/plain", b"Not found")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Stan PC — panel wydajności dla sieci lokalnej")
+    parser.add_argument("--bind", type=ipaddress.IPv4Address, help="IPv4 karty sieciowej")
+    parser.add_argument("--config", type=Path, default=CONFIG, help="Ścieżka do konfiguracja.json")
+    args = parser.parse_args()
+    try:
+        configured_address, viewers, access_code = load_config(args.config)
+    except (OSError, ValueError) as error:
+        parser.error(f"Błąd w {args.config.name}: {error}")
+    address = args.bind if args.bind is not None else configured_address
+    loopback = ipaddress.IPv4Address("127.0.0.1")
+    if address == loopback:
+        networks = {loopback: ("Loopback" if os.name == "nt" else "lo", ipaddress.IPv4Network("127.0.0.0/8"))}
+    else:
+        try:
+            networks = local_networks()
+        except OSError as error:
+            parser.exit(1, f"Nie można odczytać kart sieciowych: {error}\n")
+    lan = [ip for ip in networks if not ip.is_loopback]
+    if address is None:
+        if len(lan) == 1:
+            address = lan[0]
+        elif lan:
+            if os.name == "posix" and not os.isatty(0):
+                parser.error("Wykryto kilka adresów IPv4. Podaj --bind albo ustaw host_ip w konfiguracji.")
+            print("Wybierz kartę sieciową komputera do monitorowania:")
+            for index, option in enumerate(lan, 1):
+                print(f"  {index}. {option}")
+            while address is None:
+                choice = input("Numer karty: ").strip()
+                if choice.isdecimal() and len(choice) <= len(str(len(lan))) and 1 <= int(choice) <= len(lan):
+                    address = lan[int(choice) - 1]
+        else:
+            parser.error("Nie znaleziono lokalnego adresu IPv4. Użyj --bind 127.0.0.1 do testu.")
+    if address not in networks:
+        parser.error(f"Adres {address} nie należy do aktywnej karty tego komputera. Sprawdź host_ip w konfiguracji.")
+    interface, subnet = networks[address]
+    invalid_viewers = sorted(ip for ip in viewers if ip not in subnet)
+    if invalid_viewers:
+        parser.error("Adresy viewer_ips spoza podsieci: " + ", ".join(map(str, invalid_viewers)))
+    secret = access_code if access_code is not None else secrets.token_urlsafe(24)
+    try:
+        server = ThreadingHTTPServer((str(address), PORT), Handler)
+    except OSError as error:
+        parser.exit(1, f"Nie można uruchomić panelu na {address}:{PORT}. {error}\n")
+    with server:
+        server.network = subnet
+        server.viewers = viewers | {address} if viewers else viewers
+        server.host_headers = {f"{address}:{PORT}"}
+        server.authorization = f"Bearer {secret}".encode("ascii")
+        server.assets = {route: (content_type, (ROOT / filename).read_bytes())
+                         for route, (filename, content_type) in ASSETS.items()}
+        html_type, html = server.assets["/"]
+        app_revision = hashlib.sha256(server.assets["/app.js"][1]).hexdigest()[:16].encode("ascii")
+        server.assets["/"] = (html_type, html.replace(b"__APP_REVISION__", app_revision))
+        server.monitor = Monitor(interface)
+
+        def stop(_signum, _frame):
+            raise KeyboardInterrupt
+
+        try:
+            if os.name == "posix":
+                signal.signal(signal.SIGTERM, stop)
+            server.monitor.start()
+            print(f"Adres panelu: http://{address}:{PORT}/", flush=True)
+            if viewers:
+                print("Dozwolone adresy odbiorców: " + ", ".join(map(str, sorted(viewers))), flush=True)
+            print(f"Kod dostępu: {secret}", flush=True)
+            print("Zatrzymanie: Ctrl+C", flush=True)
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.monitor.daily_disk_io.flush()
+
+
+if __name__ == "__main__":
+    main()
