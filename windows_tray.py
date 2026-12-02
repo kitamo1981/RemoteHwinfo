@@ -1,9 +1,14 @@
 """Desktop controls for the Stan PC monitor on Windows."""
 import queue
+from pathlib import Path
+import subprocess
+import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 import webbrowser
+import winreg
 
 from PIL import Image, ImageDraw
 import pystray
@@ -11,27 +16,74 @@ import pystray
 import monitor
 
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NAME = "Stan PC"
+
+
+def autostart_enabled():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            winreg.QueryValueEx(key, RUN_NAME)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def set_autostart(enabled, config, bind):
+    if not enabled:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, RUN_NAME)
+        except FileNotFoundError:
+            pass
+        return
+
+    command = [str(Path(sys.executable).with_name("pythonw.exe")), "-X", "utf8",
+               str(Path(__file__).resolve()), "--start-hidden"]
+    if config.resolve() != monitor.CONFIG:
+        command.extend(["--config", str(config.resolve())])
+    if bind is not None:
+        command.extend(["--bind", str(bind)])
+    value = subprocess.list2cmdline(command)
+    if len(value.encode("utf-16-le")) // 2 > 260:
+        raise ValueError("Ścieżka autostartu jest za długa. Przenieś Stan PC do krótszej ścieżki.")
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, value)
+
+
+def startup_networks(args):
+    attempts = 10 if args.start_hidden else 1
+    for attempt in range(attempts):
+        try:
+            address, viewers, networks = monitor.configured_networks(args)
+            choices = {str(ip): ip for ip in networks if not ip.is_loopback}
+            if address is None and not choices:
+                raise ValueError("Nie znaleziono aktywnego adresu IPv4 w sieci lokalnej.")
+            return address, viewers, networks, choices
+        except (OSError, ValueError):
+            if attempt == attempts - 1:
+                raise
+            time.sleep(2)
+
+
 def main():
-    args = monitor.argument_parser().parse_args()
+    parser = monitor.argument_parser()
+    parser.add_argument("--start-hidden", action="store_true", help="Uruchom w zasobniku")
+    args = parser.parse_args()
     root = tk.Tk()
     root.title("Stan PC")
     root.withdraw()
     try:
-        address, viewers, networks = monitor.configured_networks(args)
+        address, viewers, networks, choices = startup_networks(args)
     except (OSError, ValueError) as error:
         messagebox.showerror("Stan PC", str(error), parent=root)
-        root.destroy()
-        return
-
-    choices = {str(ip): ip for ip in networks if not ip.is_loopback}
-    if address is None and not choices:
-        messagebox.showerror("Stan PC", "Nie znaleziono aktywnego adresu IPv4 w sieci lokalnej.", parent=root)
         root.destroy()
         return
 
     commands = queue.SimpleQueue()
     server = None
     url = None
+    autostart_bind = args.bind
 
     def open_panel():
         if url:
@@ -90,11 +142,30 @@ def main():
     open_button.pack(side="left")
     ttk.Button(buttons, text="Zakończ", command=close).pack(side="left", padx=(8, 0))
 
+    autostart = tk.BooleanVar()
+
+    def toggle_autostart():
+        enabled = autostart.get()
+        try:
+            set_autostart(enabled, args.config, autostart_bind)
+        except (OSError, ValueError) as error:
+            autostart.set(not enabled)
+            messagebox.showerror("Autostart Stan PC", str(error), parent=root)
+
+    autostart_box = ttk.Checkbutton(frame, text="Uruchom ze startem systemu",
+                                   variable=autostart, command=toggle_autostart, state="disabled")
+    autostart_box.grid(sticky="w", pady=(12, 0))
+    try:
+        autostart.set(autostart_enabled())
+    except OSError:
+        pass
+
     def start(ip):
-        nonlocal server, url
+        nonlocal server, url, autostart_bind
         try:
             server = monitor.create_server(ip, viewers, networks)
         except (OSError, ValueError) as error:
+            restore()
             messagebox.showerror("Stan PC", str(error), parent=root)
             return
         server.monitor.start()
@@ -104,14 +175,19 @@ def main():
         address_list.grid_remove()
         start_button.pack_forget()
         open_button.configure(state="normal")
+        if address is None and len(choices) > 1:
+            autostart_bind = ip
+        autostart_box.configure(state="normal")
 
     start_button = ttk.Button(buttons, text="Uruchom", command=lambda: start(choices[address_list.get()]))
     start_button.pack(side="left", padx=(8, 0))
     root.resizable(False, False)
     root.protocol("WM_DELETE_WINDOW", close)
     root.bind("<Unmap>", lambda event: root.after_idle(hide_minimized) if event.widget is root else None)
-    root.deiconify()
-    if address is not None or len(choices) == 1:
+    automatic = address is not None or len(choices) == 1
+    if not args.start_hidden or not automatic:
+        root.deiconify()
+    if automatic:
         root.after_idle(lambda: start(address if address is not None else next(iter(choices.values()))))
     threading.Thread(target=tray.run, kwargs={"setup": setup}, daemon=True).start()
     root.after(200, check_tray)

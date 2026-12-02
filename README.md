@@ -33,7 +33,7 @@ cd RemoteHwinfo
 .\Uruchom.cmd
 ```
 
-Instalator przygotuje środowisko Pythona i wymagane biblioteki. W oknie Stan PC wybierz adres karty sieciowej, jeśli pojawi się lista. Zminimalizuj okno, aby monitor działał dalej w zasobniku obok zegara.
+Instalator przygotuje środowisko Pythona i wymagane biblioteki. W oknie Stan PC wybierz adres karty sieciowej, jeśli pojawi się lista. Zminimalizuj okno, aby monitor działał dalej w zasobniku obok zegara. Zaznacz **Uruchom ze startem systemu**, aby Stan PC startował w zasobniku po zalogowaniu do Windows.
 
 ## Instalacja na Ubuntu i Debianie
 
