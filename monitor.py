@@ -81,6 +81,17 @@ def read_rates(current, previous, seconds, fields):
     return [round(max(0, getattr(current, field) - getattr(previous, field)) / seconds) for field in fields]
 
 
+def accumulate_disk_io(session, name, counter):
+    if counter is None:
+        return None
+    current = (counter.read_bytes, counter.write_bytes)
+    previous, totals = session.get(name, (current, (0, 0)))
+    totals = [total + max(0, after - before)
+              for total, after, before in zip(totals, current, previous)]
+    session[name] = (current, totals)
+    return totals
+
+
 def read_gpus():
     executable = shutil.which("nvidia-smi")
     if not executable and os.name == "nt":
@@ -603,6 +614,9 @@ class Monitor:
         psutil.cpu_percent()
         psutil.cpu_percent(percpu=True)
         previous_disk, previous_aggregate, previous_net, _ = self.counters()
+        disk_session = {}
+        for name, counter in previous_disk.items():
+            accumulate_disk_io(disk_session, name, counter)
         previous_time = time.monotonic()
         self.processes(0)
         interval = 2
@@ -618,7 +632,7 @@ class Monitor:
             drives = []
             for name in sorted(inventory.keys() | disk.keys()):
                 current = disk.get(name)
-                totals = [current.read_bytes, current.write_bytes] if current is not None else None
+                totals = accumulate_disk_io(disk_session, name, current)
                 daily, partial = daily_disks.get(name, (None, False))
                 drives.append(dict(
                     name=name, model=inventory.get(name), totals=totals,
