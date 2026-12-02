@@ -97,6 +97,14 @@ def main():
         if tray.visible and root.state() == "iconic":
             root.withdraw()
 
+    def hide_after_start():
+        if url and tray.visible:
+            root.withdraw()
+
+    def show_without_tray():
+        if url and not tray.visible and root.state() == "withdrawn":
+            restore()
+
     def close():
         if not updating:
             root.quit()
@@ -169,7 +177,7 @@ def main():
     )
     def setup(icon):
         icon.visible = True
-        commands.put(hide_minimized)
+        commands.put(hide_after_start)
 
     def check_tray():
         while not commands.empty():
@@ -228,6 +236,9 @@ def main():
         if address is None and len(choices) > 1:
             autostart_bind = ip
         autostart_box.configure(state="normal")
+        hide_after_start()
+        if not tray.visible:
+            root.after(1500, show_without_tray)
         threading.Thread(target=check_for_update, daemon=True).start()
 
     start_button = ttk.Button(buttons, text="Uruchom", command=lambda: start(choices[address_list.get()]))
@@ -236,10 +247,10 @@ def main():
     root.protocol("WM_DELETE_WINDOW", close)
     root.bind("<Unmap>", lambda event: root.after_idle(hide_minimized) if event.widget is root else None)
     automatic = address is not None or len(choices) == 1
-    if not args.start_hidden or not automatic:
-        root.deiconify()
     if automatic:
         root.after_idle(lambda: start(address if address is not None else next(iter(choices.values()))))
+    else:
+        root.deiconify()
     threading.Thread(target=tray.run, kwargs={"setup": setup}, daemon=True).start()
     root.after(200, check_tray)
     try:
