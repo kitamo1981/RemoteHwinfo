@@ -25,6 +25,25 @@ bash uruchom.sh --bind 192.168.1.35
 
 Wpisz adres monitorowanego komputera w miejsce `192.168.1.35`. Otwórz na drugim komputerze adres pokazany w terminalu. Po zapisaniu `host_ip` w **konfiguracja.json** możesz pominąć `--bind`. Proces działa bez pulpitu graficznego. W terminalu zatrzymasz go przez **Ctrl+C**.
 
+### Autostart i praca w tle przez systemd
+
+Zatrzymaj wcześniej uruchomiony monitor. W katalogu repozytorium lub rozpakowanej aplikacji uruchom polecenie jako zwykły użytkownik z uprawnieniami `sudo`. Podaj lokalny adres monitorowanego komputera.
+
+```bash
+bash instaluj-usluge.sh 192.168.1.35
+```
+
+Skrypt przygotuje środowisko Pythona i zarejestruje usługę `stan-pc.service`. Monitor ruszy od razu, wystartuje po ponownym uruchomieniu Ubuntu i będzie działał po wylogowaniu z SSH. Systemd uruchomi go ponownie po awarii. Usługa działa z uprawnieniami użytkownika, który ją zainstalował.
+
+```bash
+systemctl status stan-pc --no-pager
+sudo journalctl -u stan-pc -n 50 --no-pager
+```
+
+Po pobraniu aktualizacji wykonaj `bash instaluj.sh`, a następnie `sudo systemctl restart stan-pc`. Aby wyłączyć autostart i zatrzymać usługę, wykonaj `sudo systemctl disable --now stan-pc`.
+
+### Praca w tle bez systemd
+
 Aby monitor działał dalej po wylogowaniu z SSH, uruchom poniższe polecenia w katalogu **Stan-PC**.
 
 ```bash
