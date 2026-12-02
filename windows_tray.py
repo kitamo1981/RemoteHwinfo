@@ -1,8 +1,7 @@
 """Desktop controls for the Stan PC monitor on Windows."""
+from functools import partial
 import queue
-from pathlib import Path
 import subprocess
-import sys
 import threading
 import time
 import tkinter as tk
@@ -14,6 +13,7 @@ from PIL import Image, ImageDraw
 import pystray
 
 import monitor
+import windows_update
 
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -38,12 +38,8 @@ def set_autostart(enabled, config, bind):
             pass
         return
 
-    command = [str(Path(sys.executable).with_name("pythonw.exe")), "-X", "utf8",
-               str(Path(__file__).resolve()), "--start-hidden"]
-    if config.resolve() != monitor.CONFIG:
-        command.extend(["--config", str(config.resolve())])
-    if bind is not None:
-        command.extend(["--bind", str(bind)])
+    custom_config = config if config.resolve() != monitor.CONFIG else None
+    command = windows_update.launch_command(custom_config, bind, hidden=True)
     value = subprocess.list2cmdline(command)
     if len(value.encode("utf-16-le")) // 2 > 260:
         raise ValueError("Ścieżka autostartu jest za długa. Przenieś Stan PC do krótszej ścieżki.")
@@ -84,6 +80,8 @@ def main():
     server = None
     url = None
     autostart_bind = args.bind
+    updating = False
+    restart = None
 
     def open_panel():
         if url:
@@ -100,7 +98,61 @@ def main():
             root.withdraw()
 
     def close():
-        root.quit()
+        if not updating:
+            root.quit()
+
+    def show_update(target):
+        nonlocal updating, restart
+        dialog = tk.Toplevel(root)
+        dialog.title("Aktualizacja Stan PC")
+        dialog.resizable(False, False)
+        content = ttk.Frame(dialog, padding=18)
+        content.pack(fill="both", expand=True)
+        message = tk.StringVar(value="Nowa wersja Stan PC jest dostępna na GitHubie.")
+        ttk.Label(content, textvariable=message, wraplength=310).pack(anchor="w", pady=(0, 12))
+
+        def dismiss():
+            if not updating:
+                dialog.destroy()
+
+        def finished(error=None):
+            nonlocal updating, restart
+            updating = False
+            dialog.destroy()
+            if error is not None:
+                messagebox.showerror("Aktualizacja Stan PC", error, parent=root)
+                return
+            restart = windows_update.launch_command(args.config, autostart_bind, args.start_hidden)
+            close()
+
+        def perform_update():
+            try:
+                windows_update.install_update(monitor.ROOT, target)
+            except (OSError, subprocess.SubprocessError, RuntimeError) as error:
+                details = getattr(error, "stderr", None) or str(error)
+                commands.put(partial(finished, "Nie udało się dokończyć aktualizacji.\n\n" + details.strip()[-900:]))
+            else:
+                commands.put(finished)
+
+        def accept():
+            nonlocal updating
+            updating = True
+            message.set("Aktualizuję Stan PC…")
+            apply_button.configure(state="disabled")
+            later_button.configure(state="disabled")
+            threading.Thread(target=perform_update, daemon=True).start()
+
+        apply_button = ttk.Button(content, text="Zaktualizuj i uruchom ponownie", command=accept)
+        apply_button.pack(side="left")
+        later_button = ttk.Button(content, text="Później", command=dismiss)
+        later_button.pack(side="left", padx=(8, 0))
+        dialog.protocol("WM_DELETE_WINDOW", dismiss)
+        dialog.lift()
+
+    def check_for_update():
+        target = windows_update.available_update(monitor.ROOT)
+        if target:
+            commands.put(partial(show_update, target))
 
     icon_image = Image.new("RGBA", (64, 64))
     draw = ImageDraw.Draw(icon_image)
@@ -123,8 +175,6 @@ def main():
         while not commands.empty():
             callback = commands.get_nowait()
             callback()
-            if callback is close:
-                return
         root.after(200, check_tray)
 
     frame = ttk.Frame(root, padding=18)
@@ -178,6 +228,7 @@ def main():
         if address is None and len(choices) > 1:
             autostart_bind = ip
         autostart_box.configure(state="normal")
+        threading.Thread(target=check_for_update, daemon=True).start()
 
     start_button = ttk.Button(buttons, text="Uruchom", command=lambda: start(choices[address_list.get()]))
     start_button.pack(side="left", padx=(8, 0))
@@ -201,6 +252,11 @@ def main():
                 server.shutdown()
                 server.server_close()
                 server.monitor.daily_disk_io.flush()
+            if restart:
+                try:
+                    subprocess.Popen(restart, cwd=monitor.ROOT)
+                except OSError as error:
+                    messagebox.showerror("Stan PC", f"Uruchom ponownie Uruchom.cmd.\n{error}", parent=root)
             root.destroy()
 
 

@@ -10,6 +10,8 @@ Panel do podglądu wydajności komputera przez przeglądarkę w sieci lokalnej. 
 4. Zminimalizuj okno przyciskiem **–**, aby schować je do zasobnika obok zegara. Monitor nadal zbiera dane. Z menu ikony możesz przywrócić okno, otworzyć panel WWW lub zakończyć monitor. Ikona może być pod strzałką ukrytych ikon. Zamknięcie okna przyciskiem **×** kończy monitor.
 5. Zaznacz **Uruchom ze startem systemu**, aby Stan PC automatycznie pojawiał się w zasobniku po zalogowaniu do Windows. Odznacz opcję, aby go usunąć z autostartu dla swojego konta. Jeśli przenosisz katalog Stan PC, włącz opcję ponownie z nowej lokalizacji.
 
+Przy uruchomieniu Stan PC sprawdza aktualizacje w tle, jeśli działa z repozytorium Git na gałęzi `main`. Gdy na `origin/main` jest nowsza wersja, wybierz **Zaktualizuj i uruchom ponownie** lub **Później**. Jeśli masz lokalne zmiany śledzonych plików, przed aktualizacją zapisz je lub odłóż. Instalację pobraną jako ZIP zaktualizuj ręcznie.
+
 ## Uruchomienie na Linuksie
 
 Rozpakuj ZIP na monitorowanym komputerze i wejdź do katalogu **Stan-PC**. Na Ubuntu i Debianie instalator może doinstalować Python i obsługę środowiska wirtualnego przez APT, używając `sudo` w razie potrzeby. Na innych dystrybucjach wymagany jest Python 3.10 lub nowszy z modułami `venv` i `ensurepip`.

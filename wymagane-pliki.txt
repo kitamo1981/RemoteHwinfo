@@ -4,6 +4,7 @@ nvml_pcie.py
 requirements.txt
 requirements-windows.txt
 windows_tray.py
+windows_update.py
 instalacja.py
 index.html
 app.css

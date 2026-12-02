@@ -57,4 +57,4 @@ bash instaluj-usluge.sh 192.168.1.35
 
 Na drugim urządzeniu otwórz adres podany przez monitor, np. `http://192.168.1.35:8780/`. Dostęp możesz zawęzić do wybranych adresów przez `viewer_ips` w pliku `konfiguracja.json`.
 
-Aby pobrać aktualizację, wykonaj `git pull --ff-only` w katalogu `RemoteHwinfo` i uruchom monitor ponownie. Szczegóły konfiguracji, temperatur i usługi systemd znajdziesz w [pełnej instrukcji](START.md).
+Na Windowsie Stan PC uruchomiony z klonu Git sprawdza aktualizacje przy starcie i oferuje pobranie zmian z restartem. Na Linuksie wykonaj `git pull --ff-only` w katalogu `RemoteHwinfo` i uruchom monitor ponownie. Szczegóły konfiguracji, temperatur i usługi systemd znajdziesz w [pełnej instrukcji](START.md).
