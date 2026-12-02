@@ -7,10 +7,12 @@ const apuLinks = (() => {
   const overlay = byId("apu-links");
   const cpuFrame = byId("cpu-board");
   const ramFrame = byId("ram-hardware");
+  const gpuFrame = byId("gpu-hardware");
   const ssdFrame = byId("storage-hardware");
   const ssd = ssdFrame.querySelector(".storage-board");
   const contacts = ["ram-contact-first", "ram-contact-second"].map(byId);
   let frameRequest = 0;
+  let combined = false;
 
   // Anchor points hand-mapped to the copper artwork in apu-board.png (1774 × 887).
   const memoryTraces = [
@@ -69,6 +71,43 @@ const apuLinks = (() => {
     }
   }
 
+  function drawDesktop(frame, source, ram, disk, drive, rect) {
+    const graphics = rect(gpuFrame);
+    const trackTop = Math.min(source.y, ram.y, disk.y, graphics.w ? graphics.y : source.y);
+    const spacing = Math.min(2.2, source.h * .06 / (memory.length + 2));
+    const folded = target => target.x <= source.right || Math.abs(target.y - source.y) >= 12;
+
+    function upperRoute(target, approach, index) {
+      const lane = trackTop + 1 + spacing * index;
+      const start = [source.x + source.w * (.30 + index * .032), source.y + source.h * .085];
+      const points = [start, [start[0], lane + 4], [start[0] + 4, lane]];
+      if (!folded(target)) return [...points, [approach - 5, lane], [approach, lane + 5]];
+      // When cards wrap, use the outer gutter and re-enter along the target PCB's top.
+      const gutter = frame.width - 3 - index * .85;
+      const entry = target.y + 3 + spacing * index;
+      return [...points, [gutter - 4, lane], [gutter, lane + 4],
+        [gutter, entry - 4], [gutter - 4, entry], [approach + 5, entry], [approach, entry + 5]];
+    }
+
+    memory.forEach((circuit, index) => {
+      const trace = memoryTraces[index];
+      const contact = rect(contacts[trace.contact]);
+      const pin = [contact.x + contact.w * .5, contact.y + contact.h * trace.pin];
+      const approach = pin[0] - 4 - (index % 4) * 2.5;
+      const [start, ...route] = upperRoute(ram, approach, index + 2);
+      setPath(circuit, [start], [...route, [approach, pin[1] - 5], pin,
+        [pin[0] + 9, pin[1] + 2]], false, pin);
+    });
+
+    for (const [index, circuit] of [write, read].entries()) {
+      const pin = [drive.x + drive.w * (.54 + index * .07), drive.y + drive.h * .944];
+      const approach = drive.x - 8 - index * 3;
+      const [start, ...route] = upperRoute(disk, approach, index);
+      setPath(circuit, [start], [...route, [approach, pin[1] - 9],
+        [approach + 9, pin[1]], pin], index === 1);
+    }
+  }
+
   function draw() {
     frameRequest = 0;
     if (overlay.hasAttribute("hidden")) return;
@@ -85,6 +124,10 @@ const apuLinks = (() => {
     const disk = rect(ssdFrame);
     const drive = rect(ssd);
     if (!source.h || !ram.h || !disk.h || !drive.w) return;
+    if (!combined) {
+      drawDesktop(frame, source, ram, disk, drive, rect);
+      return;
+    }
     const sameRow = target => target.x > source.right + 4 && Math.abs(target.y - source.y) < 12;
     const pixel = ([x, y]) => [source.x + source.w * x / 1774, source.y + source.h * y / 887];
     const boardPath = ({from, to, bend}, start, run = Math.abs(to - from)) =>
@@ -133,16 +176,17 @@ const apuLinks = (() => {
   }
 
   const observer = new ResizeObserver(schedule);
-  for (const element of [metrics, cpuFrame, ramFrame, ssdFrame, ssd, ...contacts]) observer.observe(element);
+  for (const element of [metrics, cpuFrame, gpuFrame, ramFrame, ssdFrame, ssd, ...contacts]) observer.observe(element);
 
   return {
-    update(igpu, drives) {
-      const shown = Boolean(igpu);
+    update(igpu, drives, cpuLoad) {
+      const shown = Boolean(igpu) || Number.isFinite(cpuLoad);
       const wasHidden = overlay.hasAttribute("hidden");
       overlay.toggleAttribute("hidden", !shown);
       if (!shown) return;
-      if (wasHidden || !overlay.hasAttribute("viewBox")) schedule();
-      const load = Math.sqrt(Math.min(100, Math.max(0, igpu.usage ?? 0)) / 100);
+      if (wasHidden || combined !== Boolean(igpu) || !overlay.hasAttribute("viewBox")) schedule();
+      combined = Boolean(igpu);
+      const load = Math.sqrt(Math.min(100, Math.max(0, (combined ? igpu.usage : cpuLoad) ?? 0)) / 100);
       memory.forEach(circuit => activate(circuit, load));
       const diskLoad = index => Math.min(1, Math.log10(1 + drives.reduce(
         (sum, drive) => sum + Math.max(0, drive.rates?.[index] ?? 0), 0) / 4096) / 5);

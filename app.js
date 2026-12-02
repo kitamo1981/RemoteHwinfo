@@ -441,7 +441,7 @@ if ("IntersectionObserver" in window) {
   const hardwareElements = [...document.querySelectorAll(".hardware")];
   const visibleHardware = new Set();
   const overlays = [
-    [byId("apu-links"), ["apu-hardware", "ram-hardware", "storage-hardware"]],
+    [byId("apu-links"), ["apu-hardware", "gpu-hardware", "ram-hardware", "storage-hardware"]],
     [byId("pcie-links"), ["apu-hardware", "gpu-hardware"]],
   ];
   const observer = new IntersectionObserver(entries => {
@@ -513,7 +513,7 @@ function render(data) {
     item.name, bytes(item.used) + " zajęte / " + bytes(item.total),
   ]), "Brak danych o woluminach.");
   renderDrives(data.drives, data.disk_day);
-  apuLinks.update(combined ? data.igpu : null, data.drives);
+  apuLinks.update(combined ? data.igpu : null, data.drives, data.cpu);
   processes = data.processes;
   renderProcesses();
   renderRanking("top-cpu", processes, percent, "cpu");

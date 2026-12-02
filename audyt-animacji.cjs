@@ -136,7 +136,7 @@ async function run(dir, profile, showTable) {
     assert.ok(element("apu-links").classes.has("offscreen") && element("pcie-links").classes.has("offscreen"));
     all.cb([{target:element("apu-hardware"),isIntersecting:true}]);
     assert.ok(!element("apu-links").classes.has("offscreen") && !element("pcie-links").classes.has("offscreen"));
-    assert.equal(element("apu-links").hidden, profile !== "APU");
+    if (profile === "APU") assert.equal(element("apu-links").hidden, false);
     assert.equal(element("pcie-links").hidden, profile !== "dGPU");
     const startPolling = vm.runInContext('token = "test"; poll(++generation)',ctx);
     await startPolling;

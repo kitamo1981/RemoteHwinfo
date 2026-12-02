@@ -411,6 +411,17 @@ def sysfs_text(path):
         return ""
 
 
+def linux_disk_inventory(root=Path("/sys/block")):
+    disks = {}
+    for disk in root.glob("*"):
+        device = disk / "device"
+        # Whole drives have a backing device. Loop, device-mapper, md and zram do not.
+        if not device.is_dir() or (disk / "partition").is_file():
+            continue
+        disks[disk.name] = sysfs_text(device / "model") or sysfs_text(device / "name")
+    return disks
+
+
 def sysfs_int(path):
     try:
         return int(sysfs_text(path), 0)
@@ -574,25 +585,27 @@ class Monitor:
         return rows
 
     def counters(self):
+        inventory = self.disk_inventory if os.name == "nt" else linux_disk_inventory()
         try:
+            raw_disks = psutil.disk_io_counters(perdisk=True, nowrap=False) or {}
             disk = {
                 physical_disk_id(name): value
-                for name, value in (psutil.disk_io_counters(perdisk=True, nowrap=False) or {}).items()
-                if os.name == "nt" or not (Path("/sys/class/block") / name / "partition").is_file()
+                for name, value in raw_disks.items()
+                if os.name == "nt" or name in inventory
             }
-            aggregate = psutil.disk_io_counters()
+            aggregate = psutil.disk_io_counters() if os.name == "nt" else None
         except (OSError, RuntimeError):
             disk, aggregate = {}, None
         try:
             net = (psutil.net_io_counters(pernic=True) or {}).get(self.interface)
         except (OSError, RuntimeError):
             net = None
-        return disk, aggregate, net
+        return disk, aggregate, net, inventory
 
     def collect(self):
         psutil.cpu_percent()
         psutil.cpu_percent(percpu=True)
-        previous_disk, previous_aggregate, previous_net = self.counters()
+        previous_disk, previous_aggregate, previous_net, _ = self.counters()
         previous_time = time.monotonic()
         self.processes(0)
         interval = 2
@@ -600,12 +613,11 @@ class Monitor:
             time.sleep(max(0, previous_time + interval - time.monotonic()))
             now = time.monotonic()
             seconds = now - previous_time
-            disk, aggregate, net = self.counters()
+            disk, aggregate, net, inventory = self.counters()
             sampled = time.time()
             boot = psutil.boot_time()
             disk_day, daily_disks = self.daily_disk_io.update(disk, sampled, boot)
             memory = psutil.virtual_memory()
-            inventory = self.disk_inventory
             drives = []
             for name in sorted(inventory.keys() | disk.keys()):
                 current = disk.get(name)
@@ -616,6 +628,10 @@ class Monitor:
                     daily=daily, daily_partial=partial,
                     rates=read_rates(current, previous_disk.get(name), seconds, ("read_bytes", "write_bytes")),
                 ))
+            disk_rate = read_rates(aggregate, previous_aggregate, seconds, ("read_bytes", "write_bytes"))
+            if os.name != "nt":
+                rates = [drive["rates"] for drive in drives if drive["rates"] is not None]
+                disk_rate = [sum(direction) for direction in zip(*rates)] if rates else None
             logical_loads = psutil.cpu_percent(percpu=True)
             physical = physical_loads(logical_loads, self.core_groups)
             adapters, cpu_temp, gpu_temps = self.windows_metrics
@@ -634,7 +650,7 @@ class Monitor:
                 core_threads=self.core_groups if physical is not None else None,
                 cpu_temperature=cpu_temp,
                 ram=dict(used=memory.total - memory.available, total=memory.total, percent=memory.percent),
-                disk=read_rates(aggregate, previous_aggregate, seconds, ("read_bytes", "write_bytes")),
+                disk=disk_rate,
                 drives=drives, disk_day=disk_day,
                 network=read_rates(net, previous_net, seconds, ("bytes_recv", "bytes_sent")),
                 interface=self.interface, processes=self.processes(seconds),
@@ -742,8 +758,10 @@ def main():
         server.assets = {route: (content_type, (ROOT / filename).read_bytes())
                          for route, (filename, content_type) in ASSETS.items()}
         html_type, html = server.assets["/"]
-        app_revision = hashlib.sha256(server.assets["/app.js"][1]).hexdigest()[:16].encode("ascii")
-        server.assets["/"] = (html_type, html.replace(b"__APP_REVISION__", app_revision))
+        for marker, route in [(b"__APP_REVISION__", "/app.js"), (b"__LINKS_REVISION__", "/apu-links.js")]:
+            revision = hashlib.sha256(server.assets[route][1]).hexdigest()[:16].encode("ascii")
+            html = html.replace(marker, revision)
+        server.assets["/"] = (html_type, html)
         server.monitor = Monitor(interface)
 
         def stop(_signum, _frame):
