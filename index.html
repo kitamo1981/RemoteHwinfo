@@ -145,7 +145,10 @@
         <section class="card detail disk-detail">
           <div class="disk-detail-head">
             <h2>Dyski fizyczne</h2>
-            <button type="button" id="disk-reset">Wyzeruj odczyt i zapis</button>
+            <div class="disk-reset-actions">
+              <button type="button" id="disk-reset">Wyzeruj sesję</button>
+              <button type="button" id="disk-reset-all">Wyzeruj oba liczniki</button>
+            </div>
           </div>
           <div class="table-wrap">
             <table class="disk-table">
@@ -157,7 +160,7 @@
                 <tr>
                   <th scope="col" rowspan="2">Dysk</th>
                   <th scope="colgroup" colspan="2">Teraz</th>
-                  <th scope="colgroup" colspan="2">Dzisiaj</th>
+                  <th scope="colgroup" colspan="2" title="Od północy lub ostatniego pełnego zerowania">Dzisiaj</th>
                   <th scope="colgroup" colspan="2" title="Od uruchomienia Stan PC lub ręcznego zerowania">Od startu</th>
                 </tr>
                 <tr>

@@ -558,29 +558,37 @@ async function poll(current) {
   }
 }
 
-const diskResetButton = byId("disk-reset");
-diskResetButton.addEventListener("click", async () => {
-  if (!window.confirm("Wyzerować odczyt i zapis w kolumnie „Od startu” dla wszystkich dysków?")) return;
+const diskResetActions = [
+  { button: byId("disk-reset"), path: "/api/disks/reset", columns: "w kolumnie „Od startu”" },
+  { button: byId("disk-reset-all"), path: "/api/disks/reset-all", columns: "w kolumnach „Od startu” i „Dzisiaj”" },
+];
+
+async function resetDiskCounters({ path, columns }) {
+  if (!window.confirm(`Wyzerować odczyt i zapis ${columns} dla wszystkich dysków?`)) return;
   const result = byId("disk-reset-result");
   result.hidden = true;
-  diskResetButton.disabled = true;
+  for (const { button } of diskResetActions) button.disabled = true;
   try {
-    const response = await fetch("/api/disks/reset", {
+    const response = await fetch(path, {
       method: "POST",
       headers: { "X-Stan-PC-Action": "reset-disk-session" },
       signal: AbortSignal.timeout(6000),
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
-    result.textContent = "Wyzerowano odczyt i zapis w kolumnie „Od startu”.";
+    result.textContent = `Wyzerowano odczyt i zapis ${columns}.`;
     window.clearTimeout(pollTimer);
     await poll(++generation);
   } catch {
     result.textContent = "Nie udało się wyzerować liczników. Spróbuj ponownie.";
   } finally {
     result.hidden = false;
-    diskResetButton.disabled = false;
+    for (const { button } of diskResetActions) button.disabled = false;
   }
-});
+}
+
+for (const action of diskResetActions) {
+  action.button.addEventListener("click", () => resetDiskCounters(action));
+}
 
 document.addEventListener("visibilitychange", () => {
   document.documentElement.classList.toggle("background-tab", document.hidden);

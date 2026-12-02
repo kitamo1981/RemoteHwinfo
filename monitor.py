@@ -503,6 +503,8 @@ class Monitor:
         self.disk_inventory = {}
         self.disk_session = {}
         self.disk_session_lock = threading.Lock()
+        self.disk_day = None
+        self.disk_daily = {}
         self.gpu_processes = {"gpu": None, "vram": None}
         self.gpu_identifiers = []
         self.windows_metrics = ({}, None, {})
@@ -613,21 +615,24 @@ class Monitor:
         return disk, aggregate, net, inventory
 
     def publish_disk_snapshot(self, snapshot, disk):
-        # The caller holds disk_session_lock while attaching totals and replacing the snapshot.
-        drives = [
-            dict(drive, totals=self.disk_session.get(drive["name"], (None, None))[1]
-                 if drive["name"] in disk else None)
-            for drive in snapshot["drives"]
-        ]
-        self.snapshot = dict(snapshot, drives=drives)
+        # The caller holds disk_session_lock while attaching counters and replacing the snapshot.
+        drives = []
+        for drive in snapshot["drives"]:
+            name = drive["name"]
+            daily, partial = self.disk_daily.get(name, (None, False))
+            totals = self.disk_session.get(name, (None, None))[1] if name in disk else None
+            drives.append(dict(drive, daily=daily, daily_partial=partial, totals=totals))
+        self.snapshot = dict(snapshot, drives=drives, disk_day=self.disk_day)
 
-    def reset_disk_session(self):
+    def reset_disk_io(self, include_daily=False):
         with self.disk_session_lock:
             if self.snapshot is None:
                 return False
             disk, _, _, _ = self.counters()
             if not disk:
                 return False
+            if include_daily:
+                self.disk_day, self.disk_daily = self.daily_disk_io.reset(disk, time.time(), psutil.boot_time())
             self.disk_session.clear()
             for name, counter in disk.items():
                 accumulate_disk_io(self.disk_session, name, counter)
@@ -652,17 +657,15 @@ class Monitor:
                 disk, aggregate, net, inventory = self.counters()
                 for name, counter in disk.items():
                     accumulate_disk_io(self.disk_session, name, counter)
-            sampled = time.time()
-            boot = psutil.boot_time()
-            disk_day, daily_disks = self.daily_disk_io.update(disk, sampled, boot)
+                sampled = time.time()
+                boot = psutil.boot_time()
+                self.disk_day, self.disk_daily = self.daily_disk_io.update(disk, sampled, boot)
             memory = psutil.virtual_memory()
             drives = []
             for name in sorted(inventory.keys() | disk.keys()):
                 current = disk.get(name)
-                daily, partial = daily_disks.get(name, (None, False))
                 drives.append(dict(
                     name=name, model=inventory.get(name),
-                    daily=daily, daily_partial=partial,
                     rates=read_rates(current, previous_disk.get(name), seconds, ("read_bytes", "write_bytes")),
                 ))
             disk_rate = read_rates(aggregate, previous_aggregate, seconds, ("read_bytes", "write_bytes"))
@@ -688,7 +691,7 @@ class Monitor:
                 cpu_temperature=cpu_temp,
                 ram=dict(used=memory.total - memory.available, total=memory.total, percent=memory.percent),
                 disk=disk_rate,
-                drives=drives, disk_day=disk_day,
+                drives=drives,
                 network=read_rates(net, previous_net, seconds, ("bytes_recv", "bytes_sent")),
                 interface=self.interface, processes=self.processes(seconds),
                 gpus=merge_gpu_metrics(self.gpus, gpu_identifiers, adapters, gpu_temps),
@@ -749,9 +752,16 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("X-Stan-PC-Action") != "reset-disk-session"
                 or (origin is not None and origin != "http://" + self.headers["Host"])):
             self.send_body(403, "text/plain", b"Forbidden")
-        elif self.path != "/api/disks/reset":
+            return
+        if self.path not in {"/api/disks/reset", "/api/disks/reset-all"}:
             self.send_body(404, "text/plain", b"Not found")
-        elif not self.server.monitor.reset_disk_session():
+            return
+        try:
+            reset = self.server.monitor.reset_disk_io(include_daily=self.path == "/api/disks/reset-all")
+        except OSError:
+            self.send_body(503, "application/json", b'{"error":"cannot save disk counters"}')
+            return
+        if not reset:
             self.send_body(503, "application/json", b'{"error":"disk counters unavailable"}')
         else:
             self.send_body(200, "application/json", b'{"reset":true}')

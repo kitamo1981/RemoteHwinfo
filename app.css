@@ -328,6 +328,7 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 .disk-detail .muted { font-size: inherit; }
 .disk-detail-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
 .disk-detail-head h2 { margin: 0; }
+.disk-reset-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .disk-detail-head button { padding: 3px 8px; }
 .disk-table { min-width: 512px; }
 .disk-table th, .disk-table td { padding: 4px 5px; }
