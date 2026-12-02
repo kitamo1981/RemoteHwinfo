@@ -558,6 +558,30 @@ async function poll(current) {
   }
 }
 
+const diskResetButton = byId("disk-reset");
+diskResetButton.addEventListener("click", async () => {
+  if (!window.confirm("Wyzerować odczyt i zapis w kolumnie „Od startu” dla wszystkich dysków?")) return;
+  const result = byId("disk-reset-result");
+  result.hidden = true;
+  diskResetButton.disabled = true;
+  try {
+    const response = await fetch("/api/disks/reset", {
+      method: "POST",
+      headers: { "X-Stan-PC-Action": "reset-disk-session" },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    result.textContent = "Wyzerowano odczyt i zapis w kolumnie „Od startu”.";
+    window.clearTimeout(pollTimer);
+    await poll(++generation);
+  } catch {
+    result.textContent = "Nie udało się wyzerować liczników. Spróbuj ponownie.";
+  } finally {
+    result.hidden = false;
+    diskResetButton.disabled = false;
+  }
+});
+
 document.addEventListener("visibilitychange", () => {
   document.documentElement.classList.toggle("background-tab", document.hidden);
   window.clearTimeout(pollTimer);

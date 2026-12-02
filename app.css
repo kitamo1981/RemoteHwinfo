@@ -326,6 +326,9 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 .details { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 .disk-detail { font-size: .82rem; padding: 14px; }
 .disk-detail .muted { font-size: inherit; }
+.disk-detail-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
+.disk-detail-head h2 { margin: 0; }
+.disk-detail-head button { padding: 3px 8px; }
 .disk-table { min-width: 512px; }
 .disk-table th, .disk-table td { padding: 4px 5px; }
 .disk-table thead { position: sticky; top: 0; z-index: 1; background: var(--panel); }
@@ -333,7 +336,7 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 .disk-table th[scope="colgroup"] { text-align: center; }
 .disk-table th[rowspan] { text-align: left; }
 .disk-table tr + tr th { padding-top: 2px; }
-#disk-daily-note { margin-top: 4px; }
+#disk-daily-note, #disk-reset-result { margin-top: 4px; }
 .disk-table td:not(:first-child) { white-space: nowrap; }
 .disk-table .disk-name { display: block; font-weight: 650; }
 .net-channel .pair { border: 0; margin-top: 0; padding-top: 2px; }

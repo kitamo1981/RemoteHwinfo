@@ -143,7 +143,10 @@
 
       <div class="details">
         <section class="card detail disk-detail">
-          <h2>Dyski fizyczne</h2>
+          <div class="disk-detail-head">
+            <h2>Dyski fizyczne</h2>
+            <button type="button" id="disk-reset">Wyzeruj odczyt i zapis</button>
+          </div>
           <div class="table-wrap">
             <table class="disk-table">
               <colgroup><col></colgroup>
@@ -155,7 +158,7 @@
                   <th scope="col" rowspan="2">Dysk</th>
                   <th scope="colgroup" colspan="2">Teraz</th>
                   <th scope="colgroup" colspan="2">Dzisiaj</th>
-                  <th scope="colgroup" colspan="2" title="Od uruchomienia Stan PC">Od startu</th>
+                  <th scope="colgroup" colspan="2" title="Od uruchomienia Stan PC lub ręcznego zerowania">Od startu</th>
                 </tr>
                 <tr>
                   <th scope="col">Odczyt</th>
@@ -170,6 +173,7 @@
             </table>
           </div>
           <p id="disk-daily-note" class="muted" hidden></p>
+          <p id="disk-reset-result" class="muted" role="status" hidden></p>
           <details><summary>Miejsce na woluminach</summary><div id="volumes"></div></details>
         </section>
         <section class="card detail network">

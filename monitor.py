@@ -501,6 +501,8 @@ class Monitor:
         self.gpus = []
         self.volumes = []
         self.disk_inventory = {}
+        self.disk_session = {}
+        self.disk_session_lock = threading.Lock()
         self.gpu_processes = {"gpu": None, "vram": None}
         self.gpu_identifiers = []
         self.windows_metrics = ({}, None, {})
@@ -610,13 +612,35 @@ class Monitor:
             net = None
         return disk, aggregate, net, inventory
 
+    def publish_disk_snapshot(self, snapshot, disk):
+        # The caller holds disk_session_lock while attaching totals and replacing the snapshot.
+        drives = [
+            dict(drive, totals=self.disk_session.get(drive["name"], (None, None))[1]
+                 if drive["name"] in disk else None)
+            for drive in snapshot["drives"]
+        ]
+        self.snapshot = dict(snapshot, drives=drives)
+
+    def reset_disk_session(self):
+        with self.disk_session_lock:
+            if self.snapshot is None:
+                return False
+            disk, _, _, _ = self.counters()
+            if not disk:
+                return False
+            self.disk_session.clear()
+            for name, counter in disk.items():
+                accumulate_disk_io(self.disk_session, name, counter)
+            self.publish_disk_snapshot(self.snapshot, disk)
+            return True
+
     def collect(self):
         psutil.cpu_percent()
         psutil.cpu_percent(percpu=True)
-        previous_disk, previous_aggregate, previous_net, _ = self.counters()
-        disk_session = {}
-        for name, counter in previous_disk.items():
-            accumulate_disk_io(disk_session, name, counter)
+        with self.disk_session_lock:
+            previous_disk, previous_aggregate, previous_net, _ = self.counters()
+            for name, counter in previous_disk.items():
+                accumulate_disk_io(self.disk_session, name, counter)
         previous_time = time.monotonic()
         self.processes(0)
         interval = 2
@@ -624,7 +648,10 @@ class Monitor:
             time.sleep(max(0, previous_time + interval - time.monotonic()))
             now = time.monotonic()
             seconds = now - previous_time
-            disk, aggregate, net, inventory = self.counters()
+            with self.disk_session_lock:
+                disk, aggregate, net, inventory = self.counters()
+                for name, counter in disk.items():
+                    accumulate_disk_io(self.disk_session, name, counter)
             sampled = time.time()
             boot = psutil.boot_time()
             disk_day, daily_disks = self.daily_disk_io.update(disk, sampled, boot)
@@ -632,10 +659,9 @@ class Monitor:
             drives = []
             for name in sorted(inventory.keys() | disk.keys()):
                 current = disk.get(name)
-                totals = accumulate_disk_io(disk_session, name, current)
                 daily, partial = daily_disks.get(name, (None, False))
                 drives.append(dict(
-                    name=name, model=inventory.get(name), totals=totals,
+                    name=name, model=inventory.get(name),
                     daily=daily, daily_partial=partial,
                     rates=read_rates(current, previous_disk.get(name), seconds, ("read_bytes", "write_bytes")),
                 ))
@@ -654,7 +680,7 @@ class Monitor:
                 cpu_temp = linux_cpu_temperature()
                 if self.igpu_model:
                     igpu = dict(name=self.igpu_model, **linux_integrated_gpu(self.igpu_model))
-            self.snapshot = dict(
+            snapshot = dict(
                 host=self.host, uptime=max(0, int(sampled - boot)),
                 sampled_at=int(sampled * 1000), cpu=psutil.cpu_percent(), cpu_model=self.cpu_model,
                 cores=logical_loads, physical_cores=physical,
@@ -668,6 +694,8 @@ class Monitor:
                 gpus=merge_gpu_metrics(self.gpus, gpu_identifiers, adapters, gpu_temps),
                 igpu=igpu, gpu_processes=self.gpu_processes, volumes=self.volumes,
             )
+            with self.disk_session_lock:
+                self.publish_disk_snapshot(snapshot, disk)
             previous_disk, previous_aggregate, previous_net, previous_time = disk, aggregate, net, now
 
 
@@ -692,12 +720,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
+    def client_allowed(self):
         client = ipaddress.IPv4Address(self.client_address[0])
+        return (client in self.server.network
+                and (not self.server.viewers or client in self.server.viewers)
+                and self.headers.get("Host") in self.server.host_headers)
+
+    def do_GET(self):
         static_path = self.path.partition("?")[0]
-        if (client not in self.server.network
-                or (self.server.viewers and client not in self.server.viewers)
-                or self.headers.get("Host") not in self.server.host_headers):
+        if not self.client_allowed():
             self.send_body(403, "text/plain", b"Forbidden")
         elif static_path in self.server.assets:
             content_type, body = self.server.assets[static_path]
@@ -710,6 +741,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(200, "application/json", json.dumps(data).encode("utf-8"))
         else:
             self.send_body(404, "text/plain", b"Not found")
+
+    def do_POST(self):
+        # Cross-site forms cannot send this header. CORS preflights are not supported.
+        origin = self.headers.get("Origin")
+        if (not self.client_allowed()
+                or self.headers.get("X-Stan-PC-Action") != "reset-disk-session"
+                or (origin is not None and origin != "http://" + self.headers["Host"])):
+            self.send_body(403, "text/plain", b"Forbidden")
+        elif self.path != "/api/disks/reset":
+            self.send_body(404, "text/plain", b"Not found")
+        elif not self.server.monitor.reset_disk_session():
+            self.send_body(503, "application/json", b'{"error":"disk counters unavailable"}')
+        else:
+            self.send_body(200, "application/json", b'{"reset":true}')
 
 
 def argument_parser():
