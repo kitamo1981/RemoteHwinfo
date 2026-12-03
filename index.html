@@ -172,6 +172,26 @@
           </div>
           <p id="disk-hour-note" class="muted" hidden>* Szacunek na podstawie pomiaru krótszego niż godzina.</p>
           <p id="disk-reset-result" class="muted" role="status" hidden></p>
+          <details id="disk-process-details">
+            <summary>Procesy z największym odczytem i zapisem</summary>
+            <p class="muted disk-io-note">Sumy dla wszystkich urządzeń. Na Windowsie liczniki procesów mogą obejmować też operacje sieciowe.</p>
+            <div class="disk-io-rankings">
+              <section>
+                <h3>Sesja</h3>
+                <div class="disk-io-rankings">
+                  <section><h4>Odczyt</h4><div id="disk-session-read"></div></section>
+                  <section><h4>Zapis</h4><div id="disk-session-write"></div></section>
+                </div>
+              </section>
+              <section>
+                <h3>Ostatnia godzina</h3>
+                <div class="disk-io-rankings">
+                  <section><h4>Odczyt</h4><div id="disk-hour-read"></div></section>
+                  <section><h4>Zapis</h4><div id="disk-hour-write"></div></section>
+                </div>
+              </section>
+            </div>
+          </details>
           <details><summary>Miejsce na woluminach</summary><div id="volumes"></div></details>
         </section>
         <section class="card detail network">

@@ -19,6 +19,7 @@ from pathlib import Path
 import psutil
 from hourly_disks import DiskMeasurements
 from nvml_pcie import read_pcie
+from process_disk_io import ProcessDiskIO
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "konfiguracja.json"
@@ -497,6 +498,8 @@ class Monitor:
         self.gpu_identifiers = []
         self.windows_metrics = ({}, None, {})
         self.previous_processes = {}
+        self.process_sampled_at = None
+        self.process_disk_io = ProcessDiskIO()
 
     def start(self):
         for worker in (self.collect, self.collect_gpus, self.collect_volumes):
@@ -558,6 +561,8 @@ class Monitor:
     def processes(self, seconds):
         rows = []
         samples = {}
+        changes = {}
+        sampled_at = time.time()
         # A fresh iterator cache avoids retaining a process object after PID reuse.
         psutil.process_iter.cache_clear()
         fields = ["pid", "name", "create_time", "cpu_times", "memory_info"]
@@ -567,20 +572,32 @@ class Monitor:
             info = process.info
             times = info["cpu_times"]
             cpu_total = times.user + times.system if times is not None else None
-            write_total = getattr(info.get("io_counters"), "write_bytes", -1)
+            io = info.get("io_counters")
+            read_total = getattr(io, "read_bytes", -1)
+            write_total = getattr(io, "write_bytes", -1)
             cpu = write = None
             if info["pid"] != 0 and info["create_time"] is not None:
                 key = (info["pid"], info["create_time"])
-                previous_cpu, previous_write = self.previous_processes.get(key, (None, -1))
+                previous_cpu, previous_read, previous_write = self.previous_processes.get(key, (None, -1, -1))
                 if seconds > 0 and cpu_total is not None and previous_cpu is not None:
                     cpu = round(min(100, max(0, (cpu_total - previous_cpu) * 100 / (seconds * self.cores))), 1)
                 if seconds > 0 and 0 <= previous_write <= write_total:
                     write = round((write_total - previous_write) / seconds)
-                samples[key] = (cpu_total, write_total)
+                if (key not in self.previous_processes and self.process_sampled_at is not None
+                        and self.process_sampled_at <= key[1]):
+                    # The process started during the current measurement interval.
+                    previous_read = previous_write = 0
+                read_delta = read_total - previous_read if 0 <= previous_read <= read_total else 0
+                write_delta = write_total - previous_write if 0 <= previous_write <= write_total else 0
+                if read_delta or write_delta:
+                    changes[key] = (info["name"], read_delta, write_delta)
+                samples[key] = (cpu_total, read_total, write_total)
             memory = info["memory_info"]
             rows.append(dict(pid=info["pid"], name=info["name"], cpu=cpu,
                              ram=memory.rss if memory is not None else None, write=write))
         self.previous_processes = samples
+        self.process_sampled_at = sampled_at
+        self.process_disk_io.update(time.monotonic(), changes)
         return rows
 
     def counters(self):
@@ -673,6 +690,7 @@ class Monitor:
                 drives=drives,
                 network=read_rates(net, previous_net, seconds, ("bytes_recv", "bytes_sent")),
                 interface=self.interface, processes=self.processes(seconds),
+                process_disk_io=self.process_disk_io.rankings(),
                 gpus=merge_gpu_metrics(self.gpus, gpu_identifiers, adapters, gpu_temps),
                 igpu=igpu, gpu_processes=self.gpu_processes, volumes=self.volumes,
             )

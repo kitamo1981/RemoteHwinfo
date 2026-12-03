@@ -177,7 +177,7 @@ function renderDrives(drives) {
   storage.render(ordered, speed);
 }
 
-function renderRanking(id, entries, formatValue, field = "value") {
+function renderRanking(id, entries, formatValue, field = "value", limit = 3, empty = "Brak aktywnych procesów.") {
   const leaders = [];
   let available = entries != null && field !== "write";
   for (const item of entries ?? []) {
@@ -188,9 +188,9 @@ function renderRanking(id, entries, formatValue, field = "value") {
     let place = 0;
     while (place < leaders.length && (leaders[place][field] > value
       || (leaders[place][field] === value && leaders[place].pid <= item.pid))) place++;
-    if (place >= 3) continue;
+    if (place >= limit) continue;
     leaders.splice(place, 0, item);
-    if (leaders.length > 3) leaders.pop();
+    if (leaders.length > limit) leaders.pop();
   }
   const rows = leaders.map(item => [item.name || "PID " + item.pid, item.pid, formatValue(item[field])]);
   const signature = JSON.stringify([available, rows]);
@@ -211,11 +211,26 @@ function renderRanking(id, entries, formatValue, field = "value") {
   if (!leaders.length) {
     const message = document.createElement("p");
     message.className = "muted";
-    message.textContent = available ? "Brak aktywnych procesów." : "Brak dostępnych pomiarów.";
+    message.textContent = available ? empty : "Brak dostępnych pomiarów.";
     fragment.append(message);
   }
   byId(id).replaceChildren(fragment);
 }
+
+const diskProcessDetails = byId("disk-process-details");
+let diskProcessRankings;
+
+function renderDiskProcessRankings() {
+  if (!diskProcessDetails.open) return;
+  for (const period of ["session", "hour"]) {
+    for (const direction of ["read", "write"]) {
+      renderRanking(`disk-${period}-${direction}`, diskProcessRankings?.[period]?.[direction],
+                    bytes, "value", 5, "Brak zarejestrowanych danych.");
+    }
+  }
+}
+
+diskProcessDetails.addEventListener("toggle", renderDiskProcessRankings);
 
 function renderGpu() {
   const gpu = gpus[Number(gpuSelect.value)];
@@ -487,6 +502,8 @@ function render(data) {
     item.name, bytes(item.used) + " zajęte / " + bytes(item.total),
   ]), "Brak danych o woluminach.");
   renderDrives(data.drives);
+  diskProcessRankings = data.process_disk_io;
+  renderDiskProcessRankings();
   apuLinks.update(combined ? data.igpu : null, data.drives, data.cpu);
   processes = data.processes;
   renderProcesses();

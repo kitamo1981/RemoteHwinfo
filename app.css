@@ -337,6 +337,12 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 .disk-table th[rowspan]:first-child { text-align: left; }
 .disk-table tr + tr th { padding-top: 2px; }
 #disk-hour-note, #disk-reset-result { margin-top: 4px; }
+.disk-io-note { margin: 4px 0; }
+.disk-io-rankings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 6px 12px; }
+.disk-io-rankings > section { min-width: 0; }
+.disk-io-rankings h4 { margin: 2px 0; color: var(--muted); font-size: inherit; }
+.disk-io-rankings .pair > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.disk-io-rankings .pair > strong { flex-shrink: 0; }
 .disk-table td:not(:first-child) { white-space: nowrap; }
 .disk-table .disk-name { display: block; font-weight: 650; }
 .net-channel .pair { border: 0; margin-top: 0; padding-top: 2px; }
