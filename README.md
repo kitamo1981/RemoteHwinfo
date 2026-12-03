@@ -42,7 +42,7 @@ Na monitorowanym komputerze, także przez SSH, wykonaj:
 ```bash
 git clone https://github.com/kitamo1981/RemoteHwinfo.git
 cd RemoteHwinfo
-bash uruchom.sh --bind 192.168.1.35
+bash uruchom.sh --bind <local ip adress>
 ```
 
 Zastąp `192.168.1.35` lokalnym adresem tego komputera. Skrypt sprawdzi zależności i w razie potrzeby je doinstaluje. Jeśli brakuje Gita, zainstaluj go poleceniem `sudo apt install git`.
@@ -50,11 +50,11 @@ Zastąp `192.168.1.35` lokalnym adresem tego komputera. Skrypt sprawdzi zależno
 Aby monitor startował po włączeniu Ubuntu i działał po wylogowaniu z SSH, zatrzymaj poprzednią instancję i uruchom w tym samym katalogu:
 
 ```bash
-bash instaluj-usluge.sh 192.168.1.35
+bash instaluj-usluge.sh
 ```
 
 ## Podgląd i aktualizacje
 
-Na drugim urządzeniu otwórz adres podany przez monitor, np. `http://192.168.1.35:8780/`. Dostęp możesz zawęzić do wybranych adresów przez `viewer_ips` w pliku `konfiguracja.json`.
+Na drugim urządzeniu otwórz adres podany przez monitor, np. `http://<local adress>:8780/`. Dostęp możesz zawęzić do wybranych adresów przez `viewer_ips` w pliku `konfiguracja.json`.
 
 Na Windowsie Stan PC uruchomiony z klonu Git sprawdza aktualizacje przy starcie i oferuje pobranie zmian z restartem. Na Linuksie wykonaj `git pull --ff-only` w katalogu `RemoteHwinfo` i uruchom monitor ponownie. Szczegóły konfiguracji, temperatur i usługi systemd znajdziesz w [pełnej instrukcji](START.md).
