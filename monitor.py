@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import psutil
-from hourly_disks import HourlyDiskWrites
+from hourly_disks import DiskMeasurements
 from nvml_pcie import read_pcie
 
 ROOT = Path(__file__).resolve().parent
@@ -491,8 +491,8 @@ class Monitor:
         self.volumes = []
         self.disk_inventory = {}
         self.disk_lock = threading.Lock()
-        self.hourly_writes = HourlyDiskWrites()
-        self.disk_hour = {}
+        self.disk_measurements = DiskMeasurements()
+        self.disk_readings = {}
         self.gpu_processes = {"gpu": None, "vram": None}
         self.gpu_identifiers = []
         self.windows_metrics = ({}, None, {})
@@ -603,11 +603,11 @@ class Monitor:
 
     def publish_disk_snapshot(self, snapshot):
         # The caller holds disk_lock while attaching counters and replacing the snapshot.
-        drives = []
-        for drive in snapshot["drives"]:
-            name = drive["name"]
-            hourly, partial = self.disk_hour.get(name, (None, False))
-            drives.append(dict(drive, hourly_write=hourly, hourly_partial=partial))
+        drives = [
+            dict(drive, totals=None, hourly_write=None, hourly_partial=False)
+            | self.disk_readings.get(drive["name"], {})
+            for drive in snapshot["drives"]
+        ]
         self.snapshot = dict(snapshot, drives=drives)
 
     def reset_disk_hour(self):
@@ -617,8 +617,7 @@ class Monitor:
             disk, _, _, _ = self.counters()
             if not disk:
                 return False
-            self.hourly_writes.reset()
-            self.disk_hour = self.hourly_writes.update(disk, time.monotonic())
+            self.disk_readings = self.disk_measurements.update(disk, time.monotonic(), reset_hour=True)
             self.publish_disk_snapshot(self.snapshot)
             return True
 
@@ -628,7 +627,7 @@ class Monitor:
         with self.disk_lock:
             previous_disk, previous_aggregate, previous_net, _ = self.counters()
             previous_time = time.monotonic()
-            self.disk_hour = self.hourly_writes.update(previous_disk, previous_time)
+            self.disk_readings = self.disk_measurements.update(previous_disk, previous_time)
         self.processes(0)
         interval = 2
         while True:
@@ -637,7 +636,7 @@ class Monitor:
             seconds = now - previous_time
             with self.disk_lock:
                 disk, aggregate, net, inventory = self.counters()
-                self.disk_hour = self.hourly_writes.update(disk, time.monotonic())
+                self.disk_readings = self.disk_measurements.update(disk, time.monotonic())
                 sampled = time.time()
                 boot = psutil.boot_time()
             memory = psutil.virtual_memory()
@@ -646,7 +645,6 @@ class Monitor:
                 current = disk.get(name)
                 drives.append(dict(
                     name=name, model=inventory.get(name),
-                    totals=[current.read_bytes, current.write_bytes] if current is not None else None,
                     rates=read_rates(current, previous_disk.get(name), seconds, ("read_bytes", "write_bytes")),
                 ))
             disk_rate = read_rates(aggregate, previous_aggregate, seconds, ("read_bytes", "write_bytes"))

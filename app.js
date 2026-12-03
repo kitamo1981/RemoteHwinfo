@@ -161,7 +161,8 @@ function renderDrives(drives) {
     row.insertCell().textContent = speed(drive.rates?.[1]);
     row.insertCell().textContent = bytes(drive.totals?.[0]);
     row.insertCell().textContent = bytes(drive.totals?.[1]);
-    row.insertCell().textContent = bytes(drive.hourly_write) + (drive.hourly_partial ? "*" : "");
+    row.insertCell().textContent = drive.hourly_write == null ? "—"
+      : bytes(drive.hourly_write) + "/h" + (drive.hourly_partial ? "*" : "");
     fragment.append(row);
   }
   if (!drives.length) {
