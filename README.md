@@ -1,29 +1,29 @@
 # Stan PC · RemoteHwinfo
 
-Stan PC to monitor wydajności komputerów w sieci lokalnej. Uruchom go na komputerze, który chcesz monitorować, a panel otwórz w przeglądarce na dowolnym dozwolonym urządzeniu w tej samej podsieci. Panel nie wymaga klucza dostępu.
+Stan PC monitors computer performance over your local network. Run it on the computer you want to monitor and open the dashboard in a browser on any allowed device on the same subnet. The dashboard requires no access key.
 
-## Co pokazuje panel
+## What the dashboard shows
 
-- Obciążenie procesora i poszczególnych rdzeni oraz wątków, użycie pamięci RAM i temperatury, jeśli system udostępnia czujniki.
-- Użycie obsługiwanej karty NVIDIA i jej VRAM, a na wybranych procesorach osobny widok **CPU + iGPU**. Animowane ścieżki ilustrują aktywność karty, pamięci i dysków.
-- Bieżący odczyt i zapis każdego dysku, sumy od uruchomienia Stan PC oraz średnią zapisu przeliczoną na godzinę. Po włączeniu pomiaru zdarzeń dyskowych panel pokazuje też osobne Top 5 procesów odczytu i zapisu dla każdego dysku, dla sesji i ostatnich 60 minut.
-- Pobieranie i wysyłanie danych sieciowych oraz listę procesów. Dostępność rankingów GPU i VRAM zależy od systemu i sterownika.
+- CPU usage by core and thread, RAM usage, and temperatures when the system exposes those readings.
+- GPU and VRAM usage on supported NVIDIA cards, plus a combined **CPU + iGPU** view on supported processors. Animated PCB traces show activity across the GPU, memory, and drives.
+- Current read and write rates per physical drive, totals since Stan PC started, and an estimated hourly write rate. With disk event tracing enabled, each drive also shows separate Top 5 process rankings for reads and writes, both for the current session and for the last 60 minutes.
+- Network download and upload rates and a process list. GPU and VRAM process rankings depend on the operating system and driver.
 
-## Zrzuty ekranu
+## Screenshots
 
-Zrzuty aktualnego panelu z przykładowymi danymi.
+The dashboard displays sample data in these screenshots.
 
-**Komputer z osobną kartą NVIDIA**
+**Computer with a dedicated NVIDIA GPU**
 
-![Panel Stan PC z osobnymi kartami CPU, NVIDIA, RAM i SSD oraz tabelą dysków fizycznych](docs/screenshots/panel-nvidia.jpg)
+![Stan PC dashboard with separate CPU, NVIDIA GPU, RAM, and SSD panels and a physical drives table](docs/screenshots/panel-nvidia.jpg)
 
-**Komputer z grafiką zintegrowaną**
+**Computer with integrated graphics**
 
-![Panel CPU + iGPU z aktywnymi ścieżkami do pamięci RAM i SSD](docs/screenshots/panel-igpu.jpg)
+![Combined CPU and iGPU dashboard with active traces connecting to RAM and SSD](docs/screenshots/panel-igpu.jpg)
 
-## Instalacja na Windows 11
+## Install on Windows 11
 
-Na monitorowanym komputerze otwórz PowerShell i wykonaj poniższe polecenia. Potrzebny jest [Git dla Windows](https://git-scm.com/download/win).
+Install [Git for Windows](https://git-scm.com/download/win), then open PowerShell on the computer you want to monitor and run the following commands.
 
 ```powershell
 cd $HOME
@@ -33,28 +33,28 @@ cd RemoteHwinfo
 .\Uruchom.cmd
 ```
 
-Instalator przygotuje środowisko Pythona i wymagane biblioteki. Po udanym uruchomieniu Stan PC działa w zasobniku obok zegara. Jeśli pojawi się lista adresów, wybierz kartę sieciową. Aby skonfigurować autostart po zalogowaniu do Windows, otwórz okno z menu ikony i zaznacz **Uruchom ze startem systemu**.
+The installer sets up Python and the required libraries. Once running, Stan PC appears in the system tray. If prompted, select the network interface. To start the app automatically when you sign in to Windows, open it from the tray menu and enable **Uruchom ze startem systemu** (Start with Windows).
 
-## Instalacja na Ubuntu i Debianie
+## Install on Ubuntu or Debian
 
-Na monitorowanym komputerze, także przez SSH, wykonaj:
+Run these commands on the computer you want to monitor. You can also run them over SSH. Replace `192.168.1.35` with that computer's local IP address.
 
 ```bash
 git clone https://github.com/kitamo1981/RemoteHwinfo.git
 cd RemoteHwinfo
-bash uruchom.sh --bind <local ip adress>
+bash uruchom.sh --bind 192.168.1.35
 ```
 
-Zastąp `192.168.1.35` lokalnym adresem tego komputera. Skrypt sprawdzi zależności i w razie potrzeby je doinstaluje. Jeśli brakuje Gita, zainstaluj go poleceniem `sudo apt install git`.
+The startup script checks for and installs missing dependencies. If Git is missing, install it with `sudo apt install git`.
 
-Aby monitor startował po włączeniu Ubuntu i działał po wylogowaniu z SSH, zatrzymaj poprzednią instancję i uruchom w tym samym katalogu:
+To start the monitor at boot and keep it running after you disconnect from SSH, stop the running instance and run the following command from the same directory. Use the same local IP address.
 
 ```bash
-bash instaluj-usluge.sh
+bash instaluj-usluge.sh 192.168.1.35
 ```
 
-## Podgląd i aktualizacje
+## Open the dashboard and install updates
 
-Na drugim urządzeniu otwórz adres podany przez monitor, np. `http://<local adress>:8780/`. Dostęp możesz zawęzić do wybranych adresów przez `viewer_ips` w pliku `konfiguracja.json`.
+On another device, open the URL reported by the monitor, for example `http://192.168.1.35:8780/`. To restrict access to specific devices, list their IP addresses under `viewer_ips` in `konfiguracja.json`.
 
-Na Windowsie Stan PC uruchomiony z klonu Git sprawdza aktualizacje przy starcie i oferuje pobranie zmian z restartem. Na Linuksie wykonaj `git pull --ff-only` w katalogu `RemoteHwinfo` i uruchom monitor ponownie. Szczegóły konfiguracji, temperatur i usługi systemd znajdziesz w [pełnej instrukcji](START.md).
+On Windows, Stan PC checks for updates at startup when run from a Git clone and offers to install the update and restart. On Linux, run `git pull --ff-only` in the `RemoteHwinfo` directory and restart the monitor. See the [full setup guide (Polish)](START.md) for configuration, temperature readings, disk event tracing, and the systemd service.
