@@ -38,7 +38,7 @@ The installer sets up Python and prepares OpenSSH and HTTPS on the monitored PC.
 
 ## Install on Ubuntu or Debian
 
-Run these commands on the computer you want to monitor. You can also run them over SSH. Replace `192.168.1.35` with that computer's local IP address.
+Run these commands on the computer you want to monitor. You can also run them over SSH. Replace `ip adress` with that computer's local IP address.
 
 ```bash
 git clone https://github.com/kitamo1981/RemoteHwinfo.git
