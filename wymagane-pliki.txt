@@ -30,3 +30,6 @@ vendor/xterm/xterm.css
 vendor/xterm/addon-fit.js
 vendor/xterm/LICENSE-xterm
 vendor/xterm/LICENSE-addon-fit
+terminal_tls.py
+instaluj-host-ssh.sh
+instaluj-host-ssh.ps1

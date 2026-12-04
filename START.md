@@ -86,7 +86,17 @@ Starsze pole `access_code` jest ignorowane, więc dotychczasowe pliki konfigurac
 
 ## Terminal SSH pod sekcją Sieć
 
-Terminal włącza się automatycznie po przygotowaniu certyfikatu HTTPS i klucza hosta lokalnego OpenSSH. Standardowa konfiguracja używa portu SSH 22 i nie wymaga zmian w `konfiguracja.json`.
+Standardowy instalator na monitorowanym komputerze przygotowuje OpenSSH i certyfikat HTTPS. Na Windowsie uruchom `Instaluj.cmd` i zatwierdź komunikat administratora. Na Ubuntu lub Debianie uruchom `bash instaluj.sh --bind ADRES_IP` albo `bash instaluj-usluge.sh ADRES_IP` dla usługi systemd. Instalator zachowuje istniejące certyfikaty i jawne ustawienia `ssh_terminal`. Standardowy port lokalnego SSH to 22.
+
+Jeśli instalator wygenerował certyfikat lokalny, skopiuj publiczny `tls/root-ca.cer` bezpiecznym kanałem na urządzenia, z których otwierasz panel, i dodaj go do ich magazynu zaufanych głównych urzędów. Na Windowsie zrób to w PowerShellu bieżącego użytkownika po skopiowaniu pliku:
+
+```powershell
+certutil -user -addstore Root .\root-ca.cer
+```
+
+Instalator Windows dodaje własny certyfikat zaufania dla konta, które go uruchomiło. Dla istniejącego certyfikatu z `mkcert` użyj publicznego certyfikatu CA z maszyny, na której utworzono certyfikat. Klucz prywatny zostaje na monitorowanym komputerze.
+
+Otwórz adres HTTPS, rozwiń **Sieć → Terminal SSH** i kliknij **Połącz**. Dopiero wtedy pojawi się formularz logowania do konta SSH.
 
 ### Instalator z Windowsa dla Ubuntu lub Debiana
 
@@ -115,7 +125,7 @@ Instalator domyślnie używa katalogu `~/RemoteHwinfo` na Ubuntu. Dla innego kat
    ```
 
    Oba wygenerowane pliki przenieś bezpiecznie do katalogu `tls` na monitorowanym komputerze. Na Linuksie ustaw `chmod 600 tls/panel-key.pem` jako użytkownik uruchamiający monitor. Klucz CA `rootCA-key.pem` pozostaje na urządzeniu, które utworzyło certyfikat. Na dodatkowych urządzeniach odbiorczych zainstaluj tylko publiczny certyfikat CA.
-3. Zrestartuj monitor i otwórz podany adres HTTPS, na przykład `https://192.168.1.35:8780/`. Panel od razu pokaże okno logowania do SSH. **Pomiń** otwiera sam podgląd, a **Sieć → Terminal SSH → Połącz** przywraca formularz. Na hosty mieszające HTTP i HTTPS wchodź bezpośrednio przez adres podany przez monitor.
+3. Zrestartuj monitor i otwórz podany adres HTTPS, na przykład `https://192.168.1.35:8780/`. Formularz logowania otwiera **Sieć → Terminal SSH → Połącz**. Na hosty mieszające HTTP i HTTPS wchodź bezpośrednio przez adres podany przez monitor.
 
 Monitor sprawdza publiczne klucze OpenSSH w `/etc/ssh` na Linuksie i `%ProgramData%/ssh` na Windowsie. Jeśli katalog konfiguracji zawiera plik `known_hosts`, monitor używa zapisanych tam kluczy. Dla portu 22 wiersz ma format `127.0.0.1 ssh-ed25519 KLUCZ_PUBLICZNY`. Dla własnego portu, np. 2222, wpisz `[127.0.0.1]:2222 ssh-ed25519 KLUCZ_PUBLICZNY`. Klucz odczytaj z pliku publicznego tego serwera.
 

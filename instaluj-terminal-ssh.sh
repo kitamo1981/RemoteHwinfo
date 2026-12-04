@@ -21,7 +21,7 @@ if [[ "$replace" != yes && ( -e "$cert" || -e "$key" ) ]]; then
     exit 1
 fi
 
-bash instaluj.sh
+bash uruchom.sh --install
 backup="$(mktemp -d -- tls/.setup.XXXXXXXX)"
 success=false
 restart_attempted=false

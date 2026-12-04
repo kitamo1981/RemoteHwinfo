@@ -182,7 +182,6 @@
     if (result.connected) attached(false);
     else if (result.enabled) {
       disconnected();
-      showLogin();
     } else {
       state.textContent = "Wyłączony";
       notice.textContent = "Terminal uruchomi się po przygotowaniu HTTPS (tls/panel.pem i tls/panel-key.pem) oraz lokalnego serwera SSH.";

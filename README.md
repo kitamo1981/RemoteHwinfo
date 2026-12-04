@@ -8,7 +8,7 @@ Stan PC monitors computer performance over your local network. Run it on the com
 - GPU and VRAM usage on supported NVIDIA cards, plus a combined **CPU + iGPU** view on supported processors. Animated PCB traces show activity across the GPU, memory, and drives.
 - Current read and write rates per physical drive, totals since Stan PC started, and an estimated hourly write rate. With disk event tracing enabled, each drive also shows separate Top 5 process rankings for reads and writes, both for the current session and for the last 60 minutes.
 - Network download and upload rates and a process list. GPU and VRAM process rankings depend on the operating system and driver.
-- The SSH terminal under **Sieć** (Network) enables itself when a TLS certificate and the local SSH host key are available. The HTTPS dashboard prompts for the monitored computer's SSH credentials and keeps the session alive across page reloads. See [Set up the SSH terminal](#set-up-the-ssh-terminal).
+- The SSH terminal under **Sieć** (Network) enables itself when a TLS certificate and the local SSH host key are available. Click **Połącz** (Connect) to enter the monitored computer's SSH credentials. The terminal keeps the session alive across page reloads. See [Set up the SSH terminal](#set-up-the-ssh-terminal).
 
 ## Screenshots
 
@@ -34,7 +34,7 @@ cd RemoteHwinfo
 .\Uruchom.cmd
 ```
 
-The installer sets up Python and the required libraries. Once running, Stan PC appears in the system tray. If prompted, select the network interface. To start the app automatically when you sign in to Windows, open it from the tray menu and enable **Uruchom ze startem systemu** (Start with Windows).
+The installer sets up Python and prepares OpenSSH and HTTPS on the monitored PC. Approve the Windows administrator prompt for this step. Once running, Stan PC appears in the system tray. If prompted, select the network interface. To start the app automatically when you sign in to Windows, open it from the tray menu and enable **Uruchom ze startem systemu** (Start with Windows).
 
 ## Install on Ubuntu or Debian
 
@@ -43,6 +43,7 @@ Run these commands on the computer you want to monitor. You can also run them ov
 ```bash
 git clone https://github.com/kitamo1981/RemoteHwinfo.git
 cd RemoteHwinfo
+bash instaluj.sh --bind 192.168.1.35
 bash uruchom.sh --bind 192.168.1.35
 ```
 
@@ -62,6 +63,18 @@ On Windows, Stan PC checks for updates at startup when run from a Git clone and 
 
 ## Set up the SSH terminal
 
+A standard installation prepares OpenSSH and generates a local HTTPS certificate if one is needed. The service installer on Ubuntu or Debian performs the same setup. Existing custom SSH settings and certificates are preserved.
+
+For a new local certificate, securely copy only the public `tls/root-ca.cer` from the monitored computer to each device that will open the dashboard. Import it as a trusted root on that device. The Windows host installer imports its own root into the installing user's trust store. Windows clients can use the following command after copying the certificate:
+
+```powershell
+certutil -user -addstore Root .\root-ca.cer
+```
+
+Open the HTTPS address reported by the monitor, expand **Sieć → Terminal SSH** (Network → SSH Terminal), and click **Połącz** (Connect). Sign in with an account that can already authenticate to the monitored computer's OpenSSH server using a password.
+
+### Install from the Windows viewer
+
 For an Ubuntu or Debian host with OpenSSH, run the terminal installer from the Windows 11 PC you use to view the dashboard. Use an SSH account with sudo access and replace the example IP with the host's LAN address.
 
 ```powershell
@@ -72,6 +85,6 @@ The installer asks for the SSH username, uses WinGet or a verified portable copy
 
 If setup completed on Ubuntu and the final check failed, use `-VerifyOnly` to check and open the existing dashboard.
 
-The HTTPS dashboard asks for the host's SSH credentials. Use **Pomiń** (Skip) to view metrics and **Sieć → Terminal SSH → Połącz** (Network → Terminal SSH → Connect) to open the form again. Reloading the page resumes an active session in the same browser.
+Reloading the page resumes an active terminal session in the same browser.
 
 Use the [manual setup guide (Polish)](START.md#terminal-ssh-pod-sekcją-sieć) for other host and client combinations, certificate replacement, and custom SSH settings.

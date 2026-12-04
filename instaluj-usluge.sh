@@ -64,6 +64,8 @@ WantedBy=multi-user.target
 """)
 PY
 
+bash "$root/instaluj-host-ssh.sh" --bind "$1"
+
 sudo install -o root -g root -m 0644 "$unit" /etc/systemd/system/stan-pc.service
 sudo systemctl daemon-reload
 sudo systemctl enable stan-pc.service
