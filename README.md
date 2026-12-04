@@ -43,8 +43,8 @@ Run these commands on the computer you want to monitor. You can also run them ov
 ```bash
 git clone https://github.com/kitamo1981/RemoteHwinfo.git
 cd RemoteHwinfo
-bash instaluj.sh --bind 192.168.1.35
-bash uruchom.sh --bind 192.168.1.35
+bash instaluj.sh --bind <ip adress>
+bash uruchom.sh --bind <ip adress>
 ```
 
 The startup script checks for and installs missing dependencies. If Git is missing, install it with `sudo apt install git`.
@@ -52,7 +52,7 @@ The startup script checks for and installs missing dependencies. If Git is missi
 To start the monitor at boot and keep it running after you disconnect from SSH, stop the running instance and run the following command from the same directory. Use the same local IP address.
 
 ```bash
-bash instaluj-usluge.sh 192.168.1.35
+bash instaluj-usluge.sh <ip adress>
 ```
 
 ## Open the dashboard and install updates
@@ -78,7 +78,7 @@ Open the HTTPS address reported by the monitor, expand **Sieć → Terminal SSH*
 For an Ubuntu or Debian host with OpenSSH, run the terminal installer from the Windows 11 PC you use to view the dashboard. Use an SSH account with sudo access and replace the example IP with the host's LAN address.
 
 ```powershell
-.\Konfiguruj-Terminal-SSH.cmd -Address 192.168.1.35
+.\Konfiguruj-Terminal-SSH.cmd -Address <ip adress>
 ```
 
 The installer asks for the SSH username, uses WinGet or a verified portable copy of mkcert when needed, and creates a certificate trusted on the Windows PC. It uses SSH to install or update RemoteHwinfo under `~/RemoteHwinfo`, copy the certificate and key, and start `stan-pc.service`. It opens the dashboard after verifying HTTPS and the terminal. For an existing checkout in a different directory, pass `-RemoteDirectory` with its path on Ubuntu.
