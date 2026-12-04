@@ -6,7 +6,7 @@ Stan PC to monitor wydajności komputerów w sieci lokalnej. Uruchom go na kompu
 
 - Obciążenie procesora i poszczególnych rdzeni oraz wątków, użycie pamięci RAM i temperatury, jeśli system udostępnia czujniki.
 - Użycie obsługiwanej karty NVIDIA i jej VRAM, a na wybranych procesorach osobny widok **CPU + iGPU**. Animowane ścieżki ilustrują aktywność karty, pamięci i dysków.
-- Bieżący odczyt i zapis każdego dysku, sumy od uruchomienia Stan PC oraz średnią zapisu przeliczoną na godzinę. W Linuksie jedna kostka odpowiada całemu urządzeniu.
+- Bieżący odczyt i zapis każdego dysku, sumy od uruchomienia Stan PC oraz średnią zapisu przeliczoną na godzinę. Po włączeniu pomiaru zdarzeń dyskowych panel pokazuje też osobne Top 5 procesów odczytu i zapisu dla każdego dysku, dla sesji i ostatnich 60 minut.
 - Pobieranie i wysyłanie danych sieciowych oraz listę procesów. Dostępność rankingów GPU i VRAM zależy od systemu i sterownika.
 
 ## Zrzuty ekranu

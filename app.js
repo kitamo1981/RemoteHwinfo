@@ -177,7 +177,10 @@ function renderDrives(drives) {
   storage.render(ordered, speed);
 }
 
-function renderRanking(id, entries, formatValue, field = "value", limit = 3, empty = "Brak aktywnych procesów.") {
+const rankingContents = new WeakMap();
+
+function renderRanking(target, entries, formatValue, field = "value", limit = 3, empty = "Brak aktywnych procesów.") {
+  const list = typeof target === "string" ? byId(target) : target;
   const leaders = [];
   let available = entries != null && field !== "write";
   for (const item of entries ?? []) {
@@ -194,8 +197,8 @@ function renderRanking(id, entries, formatValue, field = "value", limit = 3, emp
   }
   const rows = leaders.map(item => [item.name || "PID " + item.pid, item.pid, formatValue(item[field])]);
   const signature = JSON.stringify([available, rows]);
-  if (listContents.get(id) === signature) return;
-  listContents.set(id, signature);
+  if (rankingContents.get(list) === signature) return;
+  rankingContents.set(list, signature);
   const fragment = document.createDocumentFragment();
   for (const [label, pid, formatted] of rows) {
     const row = document.createElement("p");
@@ -214,23 +217,55 @@ function renderRanking(id, entries, formatValue, field = "value", limit = 3, emp
     message.textContent = available ? empty : "Brak dostępnych pomiarów.";
     fragment.append(message);
   }
-  byId(id).replaceChildren(fragment);
+  list.replaceChildren(fragment);
 }
 
 const diskProcessDetails = byId("disk-process-details");
+const overallDiskProcesses = byId("disk-process-overall");
+const diskProcessCards = new Map();
 let diskProcessRankings;
 
-function renderDiskProcessRankings() {
-  if (!diskProcessDetails.open) return;
+function renderDiskRankings(totals, getList) {
   for (const period of ["session", "hour"]) {
     for (const direction of ["read", "write"]) {
-      renderRanking(`disk-${period}-${direction}`, diskProcessRankings?.[period]?.[direction],
+      renderRanking(getList(`${period}-${direction}`), totals?.[period]?.[direction],
                     bytes, "value", 5, "Brak zarejestrowanych danych.");
     }
   }
 }
 
+function renderDiskProcessRankings() {
+  if (!diskProcessDetails.open || !diskProcessRankings) return;
+  const { drives, physical, overall } = diskProcessRankings;
+  const container = byId("disk-process-cards");
+  write("disk-trace-note", physical?.active
+    ? "Operacje przypisane przez system do dysku. Buforowany zapis może pojawić się pod nazwą procesu systemowego."
+    : "Brak aktywnego pomiaru dla poszczególnych dysków. Dostępny jest osobny ranking łączny.");
+  const current = new Set(drives.map(drive => drive.name));
+  for (const [name, card] of diskProcessCards) {
+    if (!current.has(name)) {
+      card.remove();
+      diskProcessCards.delete(name);
+    }
+  }
+  for (const [index, drive] of drives.entries()) {
+    let card = diskProcessCards.get(drive.name);
+    if (!card) {
+      card = byId("disk-process-template").content.firstElementChild.cloneNode(true);
+      card.open = index === 0;
+      card.addEventListener("toggle", renderDiskProcessRankings);
+      diskProcessCards.set(drive.name, card);
+      container.append(card);
+    }
+    const label = drive.name.replace(/^PhysicalDrive(\d+)$/i, "Dysk $1");
+    setText(card.querySelector("summary"), drive.model ? `${label} · ${drive.model}` : label);
+    if (card.open) renderDiskRankings(physical?.drives?.[drive.name], key => card.querySelector(`[data-ranking="${key}"]`));
+  }
+  if (overallDiskProcesses.open) renderDiskRankings(overall, key => `disk-${key}`);
+}
+
 diskProcessDetails.addEventListener("toggle", renderDiskProcessRankings);
+overallDiskProcesses.addEventListener("toggle", renderDiskProcessRankings);
 
 function renderGpu() {
   const gpu = gpus[Number(gpuSelect.value)];
@@ -502,7 +537,7 @@ function render(data) {
     item.name, bytes(item.used) + " zajęte / " + bytes(item.total),
   ]), "Brak danych o woluminach.");
   renderDrives(data.drives);
-  diskProcessRankings = data.process_disk_io;
+  diskProcessRankings = { drives: data.drives, physical: data.disk_process_io_by_drive, overall: data.process_disk_io };
   renderDiskProcessRankings();
   apuLinks.update(combined ? data.igpu : null, data.drives, data.cpu);
   processes = data.processes;

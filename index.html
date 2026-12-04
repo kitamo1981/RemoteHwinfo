@@ -174,23 +174,49 @@
           <p id="disk-reset-result" class="muted" role="status" hidden></p>
           <details id="disk-process-details">
             <summary>Procesy z największym odczytem i zapisem</summary>
-            <p class="muted disk-io-note">Sumy dla wszystkich urządzeń. Na Windowsie liczniki procesów mogą obejmować też operacje sieciowe.</p>
-            <div class="disk-io-rankings">
-              <section>
-                <h3>Sesja</h3>
+            <p id="disk-trace-note" class="muted disk-io-note"></p>
+            <div id="disk-process-cards"></div>
+            <template id="disk-process-template">
+              <details class="disk-process-card">
+                <summary></summary>
                 <div class="disk-io-rankings">
-                  <section><h4>Odczyt</h4><div id="disk-session-read"></div></section>
-                  <section><h4>Zapis</h4><div id="disk-session-write"></div></section>
+                  <section>
+                    <h3>Sesja</h3>
+                    <div class="disk-io-rankings">
+                      <section><h4>Odczyt</h4><div data-ranking="session-read"></div></section>
+                      <section><h4>Zapis</h4><div data-ranking="session-write"></div></section>
+                    </div>
+                  </section>
+                  <section>
+                    <h3>Ostatnia godzina</h3>
+                    <div class="disk-io-rankings">
+                      <section><h4>Odczyt</h4><div data-ranking="hour-read"></div></section>
+                      <section><h4>Zapis</h4><div data-ranking="hour-write"></div></section>
+                    </div>
+                  </section>
                 </div>
-              </section>
-              <section>
-                <h3>Ostatnia godzina</h3>
-                <div class="disk-io-rankings">
-                  <section><h4>Odczyt</h4><div id="disk-hour-read"></div></section>
-                  <section><h4>Zapis</h4><div id="disk-hour-write"></div></section>
-                </div>
-              </section>
-            </div>
+              </details>
+            </template>
+            <details id="disk-process-overall">
+              <summary>Łącznie według liczników procesów</summary>
+              <p class="muted disk-io-note">Liczniki łączne na Windowsie mogą obejmować też ruch sieciowy.</p>
+              <div class="disk-io-rankings">
+                <section>
+                  <h3>Sesja</h3>
+                  <div class="disk-io-rankings">
+                    <section><h4>Odczyt</h4><div id="disk-session-read"></div></section>
+                    <section><h4>Zapis</h4><div id="disk-session-write"></div></section>
+                  </div>
+                </section>
+                <section>
+                  <h3>Ostatnia godzina</h3>
+                  <div class="disk-io-rankings">
+                    <section><h4>Odczyt</h4><div id="disk-hour-read"></div></section>
+                    <section><h4>Zapis</h4><div id="disk-hour-write"></div></section>
+                  </div>
+                </section>
+              </div>
+            </details>
           </details>
           <details><summary>Miejsce na woluminach</summary><div id="volumes"></div></details>
         </section>

@@ -1,6 +1,7 @@
 monitor.py
 hourly_disks.py
 process_disk_io.py
+disk_trace.py
 nvml_pcie.py
 requirements.txt
 requirements-windows.txt

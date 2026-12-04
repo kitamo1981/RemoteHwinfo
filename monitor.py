@@ -18,6 +18,7 @@ from pathlib import Path
 
 import psutil
 from hourly_disks import DiskMeasurements
+from disk_trace import DiskProcessTrace
 from nvml_pcie import read_pcie
 from process_disk_io import ProcessDiskIO
 
@@ -500,9 +501,10 @@ class Monitor:
         self.previous_processes = {}
         self.process_sampled_at = None
         self.process_disk_io = ProcessDiskIO()
+        self.disk_process_trace = DiskProcessTrace(ROOT)
 
     def start(self):
-        for worker in (self.collect, self.collect_gpus, self.collect_volumes):
+        for worker in (self.collect, self.collect_gpus, self.collect_volumes, self.disk_process_trace.run):
             threading.Thread(target=worker, daemon=True).start()
         if os.name == "nt":
             threading.Thread(target=self.collect_disk_inventory, daemon=True).start()
@@ -691,6 +693,7 @@ class Monitor:
                 network=read_rates(net, previous_net, seconds, ("bytes_recv", "bytes_sent")),
                 interface=self.interface, processes=self.processes(seconds),
                 process_disk_io=self.process_disk_io.rankings(),
+                disk_process_io_by_drive=self.disk_process_trace.snapshot([drive["name"] for drive in drives], now),
                 gpus=merge_gpu_metrics(self.gpus, gpu_identifiers, adapters, gpu_temps),
                 igpu=igpu, gpu_processes=self.gpu_processes, volumes=self.volumes,
             )

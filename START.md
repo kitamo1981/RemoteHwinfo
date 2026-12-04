@@ -117,7 +117,7 @@ Panel używa HTTP, więc używaj go w zaufanej sieci domowej. Nie przekierowuj p
 - Pod grafiką dysku **Top 3 · zapis procesów** pokazuje bieżącą prędkość zapisu trzech procesów według liczników I/O. W Windows licznik procesu obejmuje również inne rodzaje zapisu I/O (np. sieciowy) i nie wskazuje konkretnego dysku. Tabela dysków pokazuje osobno liczniki ich fizycznych urządzeń.
 - **Teraz** pokazuje bieżący odczyt i zapis każdego dysku w bajtach na sekundę. **Sesja** pokazuje sumy od startu Stan PC, z pominięciem danych zapisanych wcześniej. Przy autostarcie pomiar zaczyna się, gdy system uruchomi monitor. Restart monitora zaczyna nową sesję.
 - **Zapis godzinowy** pokazuje, ile bajtów program szacuje na godzinę według średniej z całego czasu pomiaru, łącznie z okresami bez zapisu. Gwiazdka oznacza szacunek na podstawie pomiaru krótszego niż godzina. Przycisk **Wyzeruj pomiar godzinowy** rozpoczyna nowy pomiar tej średniej dla wszystkich dysków. Pojemność woluminów jest w rozwijanej sekcji.
-- Rozwiń **Procesy z największym odczytem i zapisem**, aby zobaczyć po pięć procesów w każdym rankingu dla sesji oraz ostatnich 60 minut. Ranking godzinny pokazuje zarejestrowane bajty, a kolumna **Zapis godzinowy** szacowane tempo. W rankingach są też procesy, które już się zakończyły, jeśli monitor zdążył zebrać ich próbkę. Liczniki dotyczą procesów łącznie dla wszystkich urządzeń. W Windows obejmują również część operacji niezwiązanych z dyskiem, np. sieć.
+- Rozwiń **Procesy z największym odczytem i zapisem**, a następnie wybierz dysk. Każdy dysk ma osobne Top 5 odczytu i zapisu dla sesji oraz ostatnich 60 minut. Ranking godzinny pokazuje zarejestrowane bajty, a kolumna **Zapis godzinowy** szacowane tempo. Rankingi zachowują dane zebrane dla zakończonych procesów. Zapis buforowany może pojawić się pod nazwą procesu systemowego.
 - Gdy transfery wszystkie pokazują kreskę mimo obciążenia, uruchom `diskperf -y` w wierszu polecenia jako administrator i ponownie uruchom Windows, jeśli wymaga tego komunikat.
 - **Sieć** pokazuje pobieranie i wysyłanie w Mb/s dla karty używanej przez panel. Transfery dysków są podawane w bajtach na sekundę.
 
@@ -128,6 +128,23 @@ Ręczny start ze wskazaniem adresu (PowerShell, po pierwszym uruchomieniu):
 ```
 
 Do podglądu wyłącznie na monitorowanym komputerze użyj `--bind 127.0.0.1`.
+
+## Włączanie rankingu dla poszczególnych dysków
+
+Panel zawsze udostępnia osobną sekcję **Łącznie według liczników procesów**. Pomiar według dysku wymaga dostępu do zdarzeń dyskowych na monitorowanym komputerze.
+
+**Windows.** Zainstaluj .NET 8 SDK na komputerze, na którym zbudujesz moduł. W katalogu repozytorium wykonaj w PowerShellu poniższe polecenie. Przykład tworzy samodzielny moduł Windows x64, który możesz też skopiować wraz z całym folderem `disk-trace\out` do aplikacji na innym komputerze. Po zbudowaniu zatrzymaj poprzednią instancję Stan PC i uruchom `Uruchom.cmd` jako administrator, aby moduł mógł rozpocząć śledzenie ETW.
+
+```powershell
+dotnet publish .\disk-trace\DiskTrace.csproj -c Release -r win-x64 --self-contained true -o .\disk-trace\out
+```
+
+**Ubuntu.** Zainstaluj `bpftrace` (sprawdzony format wyjścia pakietu od wersji 0.20). Jądro musi udostępniać BTF i zdarzenie `block:block_bio_queue`. Śledzenie zwykle wymaga podwyższonych uprawnień. Po zwykłej instalacji Stan PC możesz zatrzymać poprzednią instancję i uruchomić poniższy przykład w katalogu aplikacji. Podstaw adres monitorowanego komputera. Domyślna usługa uruchamiana jako zwykły użytkownik zachowuje ranking łączny, jeśli system odmawia dostępu do pomiaru według dysku.
+
+```bash
+sudo apt install bpftrace
+sudo .venv-linux/bin/python -X utf8 monitor.py --bind 192.168.1.35
+```
 
 ## Dokumentacja
 

@@ -338,6 +338,7 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 .disk-table tr + tr th { padding-top: 2px; }
 #disk-hour-note, #disk-reset-result { margin-top: 4px; }
 .disk-io-note { margin: 4px 0; }
+.disk-process-card { border-top: 1px solid var(--line); padding-bottom: 4px; }
 .disk-io-rankings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 6px 12px; }
 .disk-io-rankings > section { min-width: 0; }
 .disk-io-rankings h4 { margin: 2px 0; color: var(--muted); font-size: inherit; }
