@@ -11,8 +11,6 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-import paramiko
-
 
 COOKIE = "__Host-stan-pc-ssh"
 DISCONNECT_TIMEOUT = 300
@@ -30,6 +28,10 @@ class TerminalSettings:
     def load(cls, data, config_path):
         if data is None:
             return None
+        try:
+            import paramiko
+        except ImportError as error:
+            raise ValueError("Terminal SSH wymaga biblioteki Paramiko. Uruchom instalator Stan PC.") from error
         required = ("certificate", "private_key", "known_hosts")
         if (not isinstance(data, dict) or set(data) - {*required, "port"}
                 or any(not isinstance(data.get(field), str) or not data[field] for field in required)):
@@ -65,6 +67,8 @@ class Session:
         threading.Thread(target=self.collect, daemon=True).start()
 
     def collect(self):
+        import paramiko
+
         try:
             while not self.closed.is_set():
                 if self.channel.recv_ready():
@@ -144,6 +148,8 @@ class TerminalSessions:
             session.close()
 
     def connect(self, address, username, password, cols, rows):
+        import paramiko
+
         with self.lock:
             now = time.monotonic()
             while self.attempts and now - self.attempts[0][0] >= 60:
@@ -272,6 +278,8 @@ def handle_terminal(handler, post=False):
                 cookie = ""
                 response = {"connected": False}
             elif post and route in {"input", "resize"} and session and not session.closed.is_set():
+                import paramiko
+
                 payload = read_payload(handler)
                 try:
                     if route == "resize":
