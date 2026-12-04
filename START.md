@@ -88,6 +88,20 @@ Starsze pole `access_code` jest ignorowane, więc dotychczasowe pliki konfigurac
 
 Terminal włącza się automatycznie po przygotowaniu certyfikatu HTTPS i klucza hosta lokalnego OpenSSH. Standardowa konfiguracja używa portu SSH 22 i nie wymaga zmian w `konfiguracja.json`.
 
+### Instalator z Windowsa dla Ubuntu lub Debiana
+
+Na komputerze z Windows 11, z którego otwierasz panel, uruchom w katalogu aktualnego RemoteHwinfo:
+
+```powershell
+.\Konfiguruj-Terminal-SSH.cmd -Address 192.168.1.35
+```
+
+Wpisz login konta SSH na Ubuntu z uprawnieniami sudo. Ubuntu musi mieć uruchomiony OpenSSH i dostęp do GitHuba. Jeśli klient SSH pyta o zaufanie do hosta przy pierwszym połączeniu, porównaj odcisk klucza z odciskiem wyświetlonym na Ubuntu. Skrypt w razie potrzeby instaluje mkcert przez WinGet, przygotowuje certyfikat, przesyła pliki przez SSH, instaluje lub aktualizuje usługę `stan-pc` i otwiera panel HTTPS. SSH i sudo mogą poprosić o hasło.
+
+Instalator domyślnie używa katalogu `~/RemoteHwinfo` na Ubuntu. Dla innego katalogu użyj np. `-RemoteDirectory /opt/RemoteHwinfo`, jeśli konto ma do niego dostęp zapisu. Gdy świadomie wymieniasz istniejący certyfikat, dodaj `-ReplaceCertificate`. Dostęp z innych przeglądarek po wymianie wymaga zaufania do wystawcy nowego certyfikatu.
+
+### Konfiguracja ręczna
+
 1. Uruchom OpenSSH Server na monitorowanym komputerze. Sprawdź logowanie lokalne poleceniem `ssh -o PreferredAuthentications=password LOGIN@127.0.0.1`. Terminal używa powłoki logowania konta na Linuksie. Na Windowsie ustaw PowerShell jako domyślną powłokę według [instrukcji Microsoft](https://learn.microsoft.com/pl-pl/windows-server/administration/openssh/openssh-server-configuration#konfigurowanie-domyślnej-powłoki-dla-protokołu-ssh-w-systemie-windows).
 2. Zapisz certyfikat PEM jako `tls/panel.pem`, a odpowiadający mu klucz prywatny jako `tls/panel-key.pem`, względem katalogu konfiguracji monitora. Certyfikat musi obejmować adres IP wpisywany w przeglądarce. Przeglądarka musi ufać jego wystawcy. Klucz TLS powinien być dostępny wyłącznie dla użytkownika monitora i zapisany w formacie PEM bez hasła.
 

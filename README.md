@@ -8,7 +8,7 @@ Stan PC monitors computer performance over your local network. Run it on the com
 - GPU and VRAM usage on supported NVIDIA cards, plus a combined **CPU + iGPU** view on supported processors. Animated PCB traces show activity across the GPU, memory, and drives.
 - Current read and write rates per physical drive, totals since Stan PC started, and an estimated hourly write rate. With disk event tracing enabled, each drive also shows separate Top 5 process rankings for reads and writes, both for the current session and for the last 60 minutes.
 - Network download and upload rates and a process list. GPU and VRAM process rankings depend on the operating system and driver.
-- The SSH terminal under **Sieć** (Network) enables itself when a TLS certificate and the local SSH host key are available. The HTTPS dashboard prompts for the monitored computer's SSH credentials and keeps the session alive across page reloads. See the [SSH setup guide (Polish)](START.md#terminal-ssh-pod-sekcją-sieć).
+- The SSH terminal under **Sieć** (Network) enables itself when a TLS certificate and the local SSH host key are available. The HTTPS dashboard prompts for the monitored computer's SSH credentials and keeps the session alive across page reloads. See [Set up the SSH terminal](#set-up-the-ssh-terminal).
 
 ## Screenshots
 
@@ -58,4 +58,18 @@ bash instaluj-usluge.sh 192.168.1.35
 
 On another device, open the URL reported by the monitor, for example `http://192.168.1.35:8780/`. To restrict access to specific devices, list their IP addresses under `viewer_ips` in `konfiguracja.json`.
 
-On Windows, Stan PC checks for updates at startup when run from a Git clone and offers to install the update and restart. On Linux, run `git pull --ff-only` in the `RemoteHwinfo` directory and restart the monitor. See the [full setup guide (Polish)](START.md) for configuration, temperature readings, disk event tracing, and the systemd service.
+On Windows, Stan PC checks for updates at startup when run from a Git clone and offers to install the update and restart. On Linux, run `git pull --ff-only && bash instaluj.sh && sudo systemctl restart stan-pc` from the directory of a systemd installation. See the [full setup guide (Polish)](START.md) for configuration, temperature readings, disk event tracing, and the systemd service.
+
+## Set up the SSH terminal
+
+For an Ubuntu or Debian host with OpenSSH, run the terminal installer from the Windows 11 PC you use to view the dashboard. Use an SSH account with sudo access and replace the example IP with the host's LAN address.
+
+```powershell
+.\Konfiguruj-Terminal-SSH.cmd -Address 192.168.1.35
+```
+
+The installer asks for the SSH username, installs mkcert through WinGet if needed, and creates a certificate trusted on the Windows PC. It uses SSH to install or update RemoteHwinfo under `~/RemoteHwinfo`, copy the certificate and key, and start `stan-pc.service`. It opens the dashboard after verifying HTTPS and the terminal. For an existing checkout in a different directory, pass `-RemoteDirectory` with its path on Ubuntu.
+
+The HTTPS dashboard asks for the host's SSH credentials. Use **Pomiń** (Skip) to view metrics and **Sieć → Terminal SSH → Połącz** (Network → Terminal SSH → Connect) to open the form again. Reloading the page resumes an active session in the same browser.
+
+Use the [manual setup guide (Polish)](START.md#terminal-ssh-pod-sekcją-sieć) for other host and client combinations, certificate replacement, and custom SSH settings.
