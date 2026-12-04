@@ -221,7 +221,7 @@ def main():
     def start(ip):
         nonlocal server, url, autostart_bind
         try:
-            server = monitor.create_server(ip, viewers, networks, terminal)
+            server = monitor.create_server(ip, viewers, networks, terminal, config_path=args.config)
         except (OSError, ValueError) as error:
             restore()
             messagebox.showerror("Stan PC", str(error), parent=root)

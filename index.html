@@ -38,6 +38,51 @@
     </header>
 
     <div id="dashboard" hidden>
+      <div class="dashboard-toolbar">
+        <div class="toolbar-group" role="group" aria-label="Zakres czasu wykresów">
+          <span class="toolbar-label">Wykresy:</span>
+          <button type="button" class="window-btn active" data-window="120" aria-pressed="true">2 min</button>
+          <button type="button" class="window-btn" data-window="900" aria-pressed="false">15 min</button>
+          <button type="button" class="window-btn" data-window="3600" aria-pressed="false">1 godz.</button>
+        </div>
+        <div class="toolbar-group">
+          <span class="toolbar-label">Eksport:</span>
+          <button type="button" id="export-csv">CSV</button>
+          <button type="button" id="export-json">JSON</button>
+          <button type="button" id="alerts-toggle" aria-expanded="false">Progi alertów</button>
+        </div>
+      </div>
+
+      <section id="alerts-banner" class="card alerts-banner" aria-live="polite" hidden>
+        <div class="alerts-head">
+          <h2>Aktywne alerty</h2>
+          <span id="alerts-count" class="muted"></span>
+        </div>
+        <div id="alerts-list" class="alerts-list"></div>
+      </section>
+
+      <section id="alerts-settings" class="card alerts-settings" hidden>
+        <div class="alerts-head">
+          <h2>Konfiguracja progów alertów</h2>
+          <span id="alerts-save-status" class="muted" role="status"></span>
+        </div>
+        <form id="alerts-form" class="alerts-form">
+          <label>CPU ostrz. (°C)<input id="alert-cpu-warn" type="number" min="30" max="120" step="1"></label>
+          <label>CPU kryt. (°C)<input id="alert-cpu-crit" type="number" min="35" max="130" step="1"></label>
+          <label>GPU ostrz. (°C)<input id="alert-gpu-warn" type="number" min="30" max="120" step="1"></label>
+          <label>GPU kryt. (°C)<input id="alert-gpu-crit" type="number" min="35" max="130" step="1"></label>
+          <label>RAM (%)<input id="alert-ram-warn" type="number" min="50" max="99" step="1"></label>
+          <label>Wolumin (%)<input id="alert-vol-warn" type="number" min="50" max="99" step="1"></label>
+          <label>Dysk (°C)<input id="alert-disk-warn" type="number" min="30" max="100" step="1"></label>
+          <label class="checkbox-label"><input id="alert-disk-health" type="checkbox"> Alert SMART dysku</label>
+          <button type="submit" id="alerts-save">Zapisz progi</button>
+        </form>
+        <details id="alerts-history-details">
+          <summary>Historia alertów</summary>
+          <div id="alerts-history"></div>
+        </details>
+      </section>
+
       <section id="metrics" class="metrics" aria-label="Wydajność">
         <article id="cpu-card" class="card metric cpu-metric">
           <div class="metric-head">
@@ -63,6 +108,7 @@
               <div id="igpu-temperature" class="temperature" hidden><span>Temp. iGPU</span><strong id="igpu-temp">—</strong></div>
             </div>
           </div>
+          <p id="cpu-telemetry" class="muted extra-telemetry" hidden></p>
           <p id="cpu-core-detail" class="muted cpu-core-detail">Wybierz blok na matrycy, aby zobaczyć jego obciążenie.</p>
           <div class="apu-charts">
             <canvas id="cpu-chart" aria-label="Użycie procesora w ostatnich 2 minutach" role="img"></canvas>
@@ -93,6 +139,7 @@
             <p id="vram-info" class="muted"></p>
             <div class="temperature"><span>Temp. GPU</span><strong id="gpu-temp">—</strong></div>
           </div>
+          <p id="gpu-telemetry" class="muted extra-telemetry" hidden></p>
           <p id="pcie-info" class="muted pcie-info" hidden></p>
           <div class="gpu-rankings">
             <section><h3>Top 3 · GPU</h3><div id="top-gpu" class="process-ranking"></div></section>
@@ -223,6 +270,7 @@
               </div>
             </details>
           </details>
+          <details id="disk-smart-details"><summary>Stan dysków (SMART)</summary><div id="disk-smart-list"></div></details>
           <details><summary>Miejsce na woluminach</summary><div id="volumes"></div></details>
         </section>
         <section class="card detail network">
@@ -248,6 +296,19 @@
         </section>
       </div>
 
+      <details id="sensors-panel" class="card detail sensors-panel">
+        <summary>
+          <span>Sensory · Zegary, moc, wentylatory i napięcia</span>
+          <span id="sensors-source" class="muted"></span>
+        </summary>
+        <div class="sensors-grid">
+          <section><h3>Wentylatory</h3><div id="sensor-fans"></div></section>
+          <section><h3>Pobór mocy</h3><div id="sensor-power"></div></section>
+          <section><h3>Napięcia</h3><div id="sensor-voltages"></div></section>
+          <section><h3>Dodatkowe temperatury</h3><div id="sensor-temps"></div></section>
+        </div>
+      </details>
+
       <section id="process-card" class="card process-card">
         <div class="process-head">
           <div><h2>Wszystkie procesy</h2><p id="process-count" class="muted"></p></div>
@@ -261,6 +322,9 @@
                 <th scope="col"><button data-sort="pid">PID</button></th>
                 <th scope="col" aria-sort="descending"><button data-sort="cpu">CPU</button></th>
                 <th scope="col"><button data-sort="ram">RAM (RSS)</button></th>
+                <th scope="col"><button data-sort="write">Zapis I/O</button></th>
+                <th scope="col"><button data-sort="gpu">GPU</button></th>
+                <th scope="col"><button data-sort="vram">VRAM</button></th>
               </tr>
             </thead>
             <tbody id="processes"></tbody>

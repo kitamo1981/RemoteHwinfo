@@ -1,5 +1,15 @@
 {
   "host_ip": "192.168.1.108",
   "viewer_ips": [],
-  "ssh_terminal": null
+  "ssh_terminal": null,
+  "alerts": {
+    "cpu_temp_warn": 85,
+    "cpu_temp_crit": 95,
+    "gpu_temp_warn": 85,
+    "gpu_temp_crit": 95,
+    "ram_percent_warn": 90,
+    "volume_percent_warn": 90,
+    "disk_temp_warn": 60,
+    "disk_health": true
+  }
 }

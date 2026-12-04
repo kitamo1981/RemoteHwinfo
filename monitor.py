@@ -15,13 +15,18 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import psutil
+from gpu_detect import integrated_gpu_model, linux_detect_gpus, windows_classify_gpus
+from history_alerts import AlertEngine, MetricHistory, validate_alert_config
 from hourly_disks import DiskMeasurements
 from disk_trace import DiskProcessTrace
 from nvml_pcie import read_pcie
 from process_disk_io import ProcessDiskIO
+from sensors import collect_sensors, read_linux_disk_health
 from ssh_terminal import TerminalSessions, TerminalSettings, handle_terminal
+from windows_worker import WindowsMetricsWorker, parse_smart_payload
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "konfiguracja.json"
@@ -53,17 +58,26 @@ ASSETS = {
 def load_config(path):
     data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     # Accept the obsolete access_code field in existing configurations.
-    if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code", "ssh_terminal"}:
-        raise ValueError("Użyj pól host_ip, viewer_ips i ssh_terminal.")
+    if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code", "ssh_terminal", "alerts"}:
+        raise ValueError("Użyj pól host_ip, viewer_ips, ssh_terminal i opcjonalnie alerts.")
     host = data.get("host_ip")
     viewers = data.get("viewer_ips", [])
     if host is not None and not isinstance(host, str):
         raise ValueError("host_ip musi być adresem IPv4 zapisanym jako tekst lub null.")
     if not isinstance(viewers, list) or not all(isinstance(ip, str) for ip in viewers):
         raise ValueError("viewer_ips musi być listą adresów IPv4 zapisanych jako tekst.")
+    validate_alert_config(data.get("alerts"))
     return (ipaddress.IPv4Address(host) if host is not None else None,
             frozenset(map(ipaddress.IPv4Address, viewers)),
             TerminalSettings.load(data.get("ssh_terminal"), path))
+
+
+def load_alert_config(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+    except (OSError, ValueError):
+        return validate_alert_config(None)
+    return validate_alert_config(data.get("alerts") if isinstance(data, dict) else None)
 
 
 def local_networks():
@@ -96,7 +110,7 @@ def read_gpus():
             executable = str(candidate)
     if not executable:
         return []
-    query = "uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu"
+    query = "uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.current.graphics,fan.speed"
     result = subprocess.run(
         [executable, f"--query-gpu={query}", "--format=csv,noheader,nounits"],
         capture_output=True, text=True, errors="replace", timeout=4, check=True,
@@ -106,13 +120,27 @@ def read_gpus():
     def number(value):
         return int(value) if value.isdecimal() else None
 
+    def decimal_number(value):
+        try:
+            parsed = float(value)
+        except ValueError:
+            return None
+        return round(parsed, 1) if math.isfinite(parsed) else None
+
     gpus = []
     for row in csv.reader(result.stdout.splitlines(), skipinitialspace=True):
-        if len(row) == 6:
-            uuid, name, usage, used, total, temperature = (field.strip() for field in row)
+        if len(row) >= 6:
+            uuid, name, usage, used, total, temperature = (field.strip() for field in row[:6])
+            power_w = decimal_number(row[6].strip()) if len(row) > 6 else None
+            clock_mhz = decimal_number(row[7].strip()) if len(row) > 7 else None
+            fan_percent = number(row[8].strip()) if len(row) > 8 else None
             rx, tx = read_pcie(uuid)
-            gpus.append(dict(name=name, usage=number(usage), used=number(used),
-                             total=number(total), temperature=number(temperature), pcie_rx=rx, pcie_tx=tx))
+            gpus.append(dict(
+                name=name, usage=number(usage), used=number(used),
+                total=number(total), temperature=number(temperature),
+                power_w=power_w, clock_mhz=clock_mhz, fan_percent=fan_percent,
+                pcie_rx=rx, pcie_tx=tx,
+            ))
     return gpus
 
 
@@ -362,14 +390,6 @@ def merge_gpu_metrics(gpus, identifiers, adapters, temperatures):
     return result
 
 
-def integrated_gpu_model(cpu):
-    if re.search(r"\bPentium(?:\(R\))?\s+Gold\s+G6405T?\b", cpu, re.IGNORECASE):
-        return "Intel UHD Graphics 610"
-    if re.search(r"\b8745HS?\b", cpu, re.IGNORECASE):
-        return "Radeon 780M"
-    return None
-
-
 def windows_integrated_gpu(model, cards, adapters, temperatures):
     candidates = []
     for card in cards:
@@ -486,7 +506,7 @@ def linux_integrated_gpu(model, root=Path("/sys/class/drm")):
 
 
 class Monitor:
-    def __init__(self, interface):
+    def __init__(self, interface, alert_config=None):
         self.interface = interface
         self.host = socket.gethostname()
         self.cpu_model = cpu_model()
@@ -497,47 +517,87 @@ class Monitor:
         self.gpus = []
         self.volumes = []
         self.disk_inventory = {}
+        self.disk_health = {}
         self.disk_lock = threading.Lock()
         self.disk_measurements = DiskMeasurements()
         self.disk_readings = {}
         self.gpu_processes = {"gpu": None, "vram": None}
         self.gpu_identifiers = []
+        self.video_controllers = []
+        self.windows_counters = None
         self.windows_metrics = ({}, None, {})
+        self.sensors_data = None
         self.previous_processes = {}
         self.process_sampled_at = None
         self.process_disk_io = ProcessDiskIO()
         self.disk_process_trace = DiskProcessTrace(ROOT)
+        self.windows_worker = WindowsMetricsWorker() if os.name == "nt" else None
+        self.history = MetricHistory(max_seconds=3600)
+        self.alerts = AlertEngine(alert_config)
 
     def start(self):
-        for worker in (self.collect, self.collect_gpus, self.collect_volumes, self.disk_process_trace.run):
+        for worker in (self.collect, self.collect_gpus, self.collect_volumes,
+                       self.collect_disk_health, self.disk_process_trace.run):
             threading.Thread(target=worker, daemon=True).start()
         if os.name == "nt":
             threading.Thread(target=self.collect_disk_inventory, daemon=True).start()
             threading.Thread(target=self.collect_gpu_processes, daemon=True).start()
 
+    def close(self):
+        if self.windows_worker is not None:
+            self.windows_worker.close()
+
     def collect_gpu_processes(self):
         previous = None
         while True:
             try:
-                counters = gpu_process_counters()
+                counters = self.windows_worker.query("metrics", timeout=10.0) if self.windows_worker else None
+                if counters is None:
+                    counters = gpu_process_counters()
+                self.windows_counters = counters
                 self.gpu_processes, previous, adapters = gpu_process_usage(counters, previous)
                 cpu_temp, gpu_temps = read_temperatures(counters)
                 self.windows_metrics = (adapters, cpu_temp, gpu_temps)
             except (OSError, ValueError, subprocess.SubprocessError):
+                self.windows_counters = None
                 self.gpu_processes, previous = {"gpu": None, "vram": None}, None
                 self.windows_metrics = ({}, None, {})
             time.sleep(4)
 
     def collect_disk_inventory(self):
         while True:
+            payload = self.windows_worker.query("inventory", timeout=12.0) if self.windows_worker else None
+            if payload is not None:
+                disks = payload.get("disks") or []
+                self.disk_inventory = {
+                    physical_disk_id(item["DeviceID"]): (item.get("Model") or "").strip()
+                    for item in disks if item.get("DeviceID")
+                }
+                self.gpu_identifiers = payload.get("cards") or []
+                self.video_controllers = payload.get("controllers") or []
+            else:
+                try:
+                    self.disk_inventory = read_disk_inventory()
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
+                try:
+                    self.gpu_identifiers = read_gpu_identifiers()
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    self.gpu_identifiers = []
+            time.sleep(60)
+
+    def collect_disk_health(self):
+        while True:
             try:
-                self.disk_inventory = read_disk_inventory()
+                if os.name == "nt" and self.windows_worker is not None:
+                    payload = self.windows_worker.query("smart", timeout=12.0)
+                    if payload is not None:
+                        self.disk_health = parse_smart_payload(payload)
+                elif os.name != "nt":
+                    inv = linux_disk_inventory()
+                    self.disk_health = read_linux_disk_health(sorted(inv.keys()))
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
-            try:
-                self.gpu_identifiers = read_gpu_identifiers()
-            except (OSError, ValueError, subprocess.SubprocessError):
-                self.gpu_identifiers = []
             time.sleep(60)
 
     def collect_gpus(self):
@@ -665,11 +725,13 @@ class Monitor:
                 boot = psutil.boot_time()
             memory = psutil.virtual_memory()
             drives = []
+            disk_health = self.disk_health
             for name in sorted(inventory.keys() | disk.keys()):
                 current = disk.get(name)
                 drives.append(dict(
                     name=name, model=inventory.get(name),
                     rates=read_rates(current, previous_disk.get(name), seconds, ("read_bytes", "write_bytes")),
+                    smart=disk_health.get(name),
                 ))
             disk_rate = read_rates(aggregate, previous_aggregate, seconds, ("read_bytes", "write_bytes"))
             if os.name != "nt":
@@ -678,14 +740,25 @@ class Monitor:
             logical_loads = psutil.cpu_percent(percpu=True)
             physical = physical_loads(logical_loads, self.core_groups)
             adapters, cpu_temp, gpu_temps = self.windows_metrics
+            sensor_bundle = collect_sensors(wmi_counters=self.windows_counters, gpus=self.gpus)
+            merged_gpu_temps = {k: list(v) for k, v in gpu_temps.items()}
+            for name, vals in (sensor_bundle.get("gpu_temperatures") or {}).items():
+                merged_gpu_temps.setdefault(name, []).extend(vals)
+            if cpu_temp is None:
+                cpu_temp = sensor_bundle["cpu"].get("temperature")
+
             gpu_identifiers = self.gpu_identifiers
-            igpu = None
             if os.name == "nt":
-                igpu = windows_integrated_gpu(self.igpu_model, gpu_identifiers, adapters, gpu_temps)
+                classified_gpus, igpu = windows_classify_gpus(
+                    self.gpus, gpu_identifiers, adapters, merged_gpu_temps,
+                    video_controllers=self.video_controllers, igpu_hint=self.igpu_model,
+                )
             else:
-                cpu_temp = linux_cpu_temperature()
-                if self.igpu_model:
-                    igpu = dict(name=self.igpu_model, **linux_integrated_gpu(self.igpu_model))
+                if cpu_temp is None:
+                    cpu_temp = linux_cpu_temperature()
+                classified_gpus, igpu = linux_detect_gpus(self.cpu_model, self.gpus)
+
+            sensors_public = {k: v for k, v in sensor_bundle.items() if k != "gpu_temperatures"}
             snapshot = dict(
                 host=self.host, uptime=max(0, int(sampled - boot)),
                 sampled_at=int(sampled * 1000), cpu=psutil.cpu_percent(), cpu_model=self.cpu_model,
@@ -699,9 +772,15 @@ class Monitor:
                 interface=self.interface, processes=self.processes(seconds),
                 process_disk_io=self.process_disk_io.rankings(),
                 disk_process_io_by_drive=self.disk_process_trace.snapshot([drive["name"] for drive in drives], now),
-                gpus=merge_gpu_metrics(self.gpus, gpu_identifiers, adapters, gpu_temps),
+                gpus=classified_gpus,
                 igpu=igpu, gpu_processes=self.gpu_processes, volumes=self.volumes,
+                sensors=sensors_public,
             )
+            active_alerts, alert_history = self.alerts.evaluate(snapshot)
+            snapshot["alerts"] = active_alerts
+            snapshot["alert_config"] = self.alerts.get_config()
+            snapshot["alert_history"] = alert_history
+            self.history.record(snapshot)
             with self.disk_lock:
                 self.publish_disk_snapshot(snapshot)
             previous_disk, previous_aggregate, previous_net, previous_time = disk, aggregate, net, now
@@ -725,6 +804,8 @@ class DashboardServer(ThreadingHTTPServer):
         super().process_request_thread(request, client_address)
 
     def server_close(self):
+        if hasattr(self, "monitor") and self.monitor is not None:
+            self.monitor.close()
         if self.terminal:
             self.terminal.close()
         super().server_close()
@@ -761,7 +842,8 @@ class Handler(BaseHTTPRequestHandler):
                 and self.headers.get("Host") in self.server.host_headers)
 
     def do_GET(self):
-        static_path = self.path.partition("?")[0]
+        parsed = urlsplit(self.path)
+        static_path = parsed.path
         if not self.client_allowed():
             self.send_body(403, "text/plain", b"Forbidden")
         elif static_path.startswith("/api/terminal/"):
@@ -769,12 +851,51 @@ class Handler(BaseHTTPRequestHandler):
         elif static_path in self.server.assets:
             content_type, body = self.server.assets[static_path]
             self.send_body(200, content_type, body)
-        elif self.path == "/api/status":
+        elif static_path == "/api/status":
             data = self.server.monitor.snapshot
             if data is None or time.time() * 1000 - data["sampled_at"] > 12000:
                 self.send_body(503, "application/json", b'{"error":"waiting for metrics"}')
                 return
             self.send_body(200, "application/json", json.dumps(data).encode("utf-8"))
+        elif static_path == "/api/history":
+            params = parse_qs(parsed.query)
+            raw_window = (params.get("window") or ["900"])[0]
+            try:
+                window = int(raw_window)
+            except ValueError:
+                self.send_body(400, "application/json", b'{"error":"invalid window"}')
+                return
+            samples = self.server.monitor.history.query(window)
+            body = json.dumps({"window": max(60, min(3600, window)), "samples": samples}).encode("utf-8")
+            self.send_body(200, "application/json", body)
+        elif static_path == "/api/export":
+            params = parse_qs(parsed.query)
+            fmt = (params.get("format") or ["json"])[0].lower()
+            raw_window = (params.get("window") or ["3600"])[0]
+            try:
+                window = max(60, min(3600, int(raw_window)))
+            except ValueError:
+                self.send_body(400, "application/json", b'{"error":"invalid window"}')
+                return
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            if fmt == "csv":
+                body = self.server.monitor.history.export_csv(window)
+                self.send_body(
+                    200,
+                    "text/csv; charset=utf-8",
+                    body,
+                    headers=[("Content-Disposition", f'attachment; filename="stan-pc-{stamp}.csv"')],
+                )
+            elif fmt == "json":
+                body = self.server.monitor.history.export_json(window, host=self.server.monitor.host)
+                self.send_body(
+                    200,
+                    "application/json; charset=utf-8",
+                    body,
+                    headers=[("Content-Disposition", f'attachment; filename="stan-pc-{stamp}.json"')],
+                )
+            else:
+                self.send_body(400, "application/json", b'{"error":"invalid format"}')
         else:
             self.send_body(404, "text/plain", b"Not found")
 
@@ -787,18 +908,36 @@ class Handler(BaseHTTPRequestHandler):
             return
         # Cross-site forms cannot send this header. CORS preflights are not supported.
         origin = self.headers.get("Origin")
-        if (not self.client_allowed()
-                or self.headers.get("X-Stan-PC-Action") != "reset-hourly-write"
-                or (origin is not None and origin != f"{self.server.scheme}://" + self.headers["Host"])):
+        same_origin = origin is None or origin == f"{self.server.scheme}://" + self.headers["Host"]
+        action = self.headers.get("X-Stan-PC-Action")
+        if not self.client_allowed() or not same_origin:
             self.send_body(403, "text/plain", b"Forbidden")
             return
-        if self.path != "/api/disks/reset-hour":
-            self.send_body(404, "text/plain", b"Not found")
+        if self.path == "/api/disks/reset-hour":
+            if action != "reset-hourly-write":
+                self.send_body(403, "text/plain", b"Forbidden")
+                return
+            if not self.server.monitor.reset_disk_hour():
+                self.send_body(503, "application/json", b'{"error":"disk counters unavailable"}')
+            else:
+                self.send_body(200, "application/json", b'{"reset":true}')
             return
-        if not self.server.monitor.reset_disk_hour():
-            self.send_body(503, "application/json", b'{"error":"disk counters unavailable"}')
-        else:
-            self.send_body(200, "application/json", b'{"reset":true}')
+        if self.path == "/api/alerts/config":
+            if action != "update-alerts":
+                self.send_body(403, "text/plain", b"Forbidden")
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                if length <= 0 or length > 8192:
+                    raise ValueError("Nieprawidłowy rozmiar żądania.")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                updated = self.server.monitor.alerts.update_config(payload)
+            except (OSError, ValueError) as error:
+                self.send_body(400, "application/json", json.dumps({"error": str(error)}).encode("utf-8"))
+                return
+            self.send_body(200, "application/json", json.dumps({"alerts": updated}).encode("utf-8"))
+            return
+        self.send_body(404, "text/plain", b"Not found")
 
 
 def argument_parser():
@@ -827,7 +966,7 @@ def configured_networks(args):
     return address, viewers, networks, terminal
 
 
-def create_server(address, viewers, networks, terminal=None):
+def create_server(address, viewers, networks, terminal=None, alert_config=None, config_path=CONFIG):
     interface, subnet = networks[address]
     invalid_viewers = sorted(ip for ip in viewers if ip not in subnet)
     if invalid_viewers:
@@ -840,7 +979,8 @@ def create_server(address, viewers, networks, terminal=None):
         revision = hashlib.sha256(assets[route][1]).hexdigest()[:16].encode("ascii")
         html = html.replace(marker, revision)
     assets["/"] = (html_type, html)
-    monitor = Monitor(interface)
+    resolved_alerts = load_alert_config(config_path) if alert_config is None else alert_config
+    monitor = Monitor(interface, alert_config=resolved_alerts)
     try:
         server = DashboardServer((str(address), PORT), Handler)
     except OSError as error:
@@ -881,7 +1021,7 @@ def main():
         else:
             parser.error("Nie znaleziono lokalnego adresu IPv4. Użyj --bind 127.0.0.1 do testu.")
     try:
-        server = create_server(address, viewers, networks, terminal)
+        server = create_server(address, viewers, networks, terminal, config_path=args.config)
     except ValueError as error:
         parser.error(str(error))
     except OSError as error:

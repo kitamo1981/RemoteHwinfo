@@ -7,6 +7,8 @@ const ui = {
 };
 const format = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
 const sortButtons = [...document.querySelectorAll("[data-sort]")];
+const windowButtons = [...document.querySelectorAll("[data-window]")];
+let chartWindowSeconds = 120;
 const charts = {
   cpu: { color: "#c58eff", percentage: true, samples: [] },
   igpu: { color: "#70efd5", percentage: true, samples: [] },
@@ -60,6 +62,9 @@ function bytes(value) {
 
 const percent = value => value == null ? "—" : format.format(value) + "%";
 const speed = value => value == null ? "—" : bytes(value) + "/s";
+const clockFreq = value => value == null ? null : (value >= 1000 ? format.format(value / 1000) + " GHz" : format.format(value) + " MHz");
+const watts = value => value == null ? null : format.format(value) + " W";
+const volts = value => value == null ? null : new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 3 }).format(value) + " V";
 
 function renderProcesses() {
   if (!processTableVisible || ui.dashboard.hidden) return;
@@ -85,23 +90,29 @@ function renderProcesses() {
     let entry = processRows.get(item.pid);
     if (!entry) {
       const row = document.createElement("tr");
-      const cells = [row.insertCell(), row.insertCell(), row.insertCell(), row.insertCell()];
+      const cells = [
+        row.insertCell(), row.insertCell(), row.insertCell(),
+        row.insertCell(), row.insertCell(), row.insertCell(), row.insertCell(),
+      ];
       cells[1].textContent = String(item.pid);
       entry = { row, cells, values: [] };
       processRows.set(item.pid, entry);
     }
-    const [name, cpu, ram] = entry.values;
+    const [name, cpu, ram, writeRate, gpu, vram] = entry.values;
     if (entry.values.length === 0 || name !== item.name) setText(entry.cells[0], item.name || "—");
     if (entry.values.length === 0 || cpu !== item.cpu) setText(entry.cells[2], percent(item.cpu));
     if (entry.values.length === 0 || ram !== item.ram) setText(entry.cells[3], bytes(item.ram));
-    entry.values = [item.name, item.cpu, item.ram];
+    if (entry.values.length === 0 || writeRate !== item.write) setText(entry.cells[4], item.write > 0 ? speed(item.write) : "—");
+    if (entry.values.length === 0 || gpu !== item.gpu) setText(entry.cells[5], item.gpu != null ? percent(item.gpu) : "—");
+    if (entry.values.length === 0 || vram !== item.vram) setText(entry.cells[6], item.vram > 0 ? bytes(item.vram) : "—");
+    entry.values = [item.name, item.cpu, item.ram, item.write, item.gpu, item.vram];
     const current = ui.rows.children[index];
     if (current !== entry.row) ui.rows.insertBefore(entry.row, current ?? null);
   });
   if (!rows.length && !processRows.has(null)) {
     const row = document.createElement("tr");
     const cell = row.insertCell();
-    cell.colSpan = 4;
+    cell.colSpan = 7;
     cell.textContent = "Brak pasujących procesów.";
     ui.rows.append(row);
     processRows.set(null, { row });
@@ -140,6 +151,15 @@ function networkSpeed(value) {
   return value == null ? "—" : format.format(value * 8 / 1000000) + " Mb/s";
 }
 
+function smartSummary(smart) {
+  if (!smart) return "";
+  const parts = [];
+  if (smart.health) parts.push("SMART: " + smart.health);
+  if (Number.isFinite(smart.temperature)) parts.push(format.format(smart.temperature) + " °C");
+  if (Number.isFinite(smart.wear)) parts.push("zużycie " + smart.wear + "%");
+  return parts.join(" · ");
+}
+
 function renderDrives(drives) {
   const fragment = document.createDocumentFragment();
   const ordered = [...drives].sort((a, b) => a.name.localeCompare(b.name, "pl", { numeric: true }))
@@ -156,6 +176,14 @@ function renderDrives(drives) {
       model.className = "muted";
       model.textContent = drive.model;
       cell.append(model);
+    }
+    const smartLine = smartSummary(drive.smart);
+    if (smartLine) {
+      const badge = document.createElement("span");
+      const unhealthy = drive.smart?.health && !["healthy", "ok"].includes(drive.smart.health.toLowerCase());
+      badge.className = unhealthy ? "disk-smart-badge warn" : "disk-smart-badge";
+      badge.textContent = smartLine;
+      cell.append(badge);
     }
     row.insertCell().textContent = speed(drive.rates?.[0]);
     row.insertCell().textContent = speed(drive.rates?.[1]);
@@ -175,6 +203,21 @@ function renderDrives(drives) {
   byId("drives").replaceChildren(fragment);
   byId("disk-hour-note").hidden = !ordered.some(drive => drive.hourly_partial);
   storage.render(ordered, speed);
+
+  const smartLines = ordered.filter(drive => drive.smart).map(drive => {
+    const s = drive.smart;
+    const details = [
+      s.health ? "Stan: " + s.health : null,
+      s.media_type || s.bus_type ? [s.media_type, s.bus_type].filter(Boolean).join(" / ") : null,
+      s.size_bytes ? "Pojemność: " + bytes(s.size_bytes) : null,
+      Number.isFinite(s.temperature) ? "Temp.: " + format.format(s.temperature) + " °C" : null,
+      Number.isFinite(s.wear) ? "Zużycie SSD: " + s.wear + "%" : null,
+      Number.isFinite(s.power_on_hours) ? "Czas pracy: " + format.format(s.power_on_hours) + " h" : null,
+      s.read_errors || s.write_errors ? `Błędy R/W: ${s.read_errors ?? 0} / ${s.write_errors ?? 0}` : null,
+    ].filter(Boolean).join(" · ");
+    return [drive.model ? `${drive.label} · ${drive.model}` : drive.label, details || "Brak szczegółowych liczników SMART."];
+  });
+  renderLines("disk-smart-list", smartLines, "Brak danych SMART (na Windowsie część liczników wymaga uprawnień administratora).");
 }
 
 const rankingContents = new WeakMap();
@@ -281,6 +324,14 @@ function renderGpu() {
   const memory = ratio == null ? "VRAM —" : bytes(used * 1048576) + " / " + bytes(total * 1048576);
   write("vram-info", gpu ? memory : "");
   write("gpu-temp", temperature(gpu?.temperature));
+  const gpuTelemetry = byId("gpu-telemetry");
+  const gpuExtra = gpu ? [
+    clockFreq(gpu.clock_mhz),
+    watts(gpu.power_w),
+    gpu.fan_percent != null ? "Wentylator " + gpu.fan_percent + "%" : (gpu.fan_rpm != null ? gpu.fan_rpm + " RPM" : null),
+  ].filter(Boolean).join(" · ") : "";
+  gpuTelemetry.hidden = !gpuExtra;
+  setText(gpuTelemetry, gpuExtra);
   hardware.gpu(usage, ratio);
   const pcie = byId("pcie-info");
   pcie.hidden = !gpu;
@@ -435,14 +486,16 @@ function drawChart(metric, { samples, percentage, color }) {
   ctx.stroke();
   if (!samples.length) return;
   const end = samples.at(-1)[0];
+  const spanMs = chartWindowSeconds * 1000;
+  const maxGap = Math.max(5000, spanMs / 40);
   const max = percentage ? 100 : Math.max(1, ...samples.map(([, value]) => value ?? 0));
   const yFor = value => height - 2 - (height - 4) * value / max;
   ctx.beginPath();
   samples.forEach(([time, value], index) => {
     if (value == null) return;
-    const x = width - 2 - (width - 4) * (end - time) / 120000;
+    const x = width - 2 - (width - 4) * (end - time) / spanMs;
     const previous = samples[index - 1];
-    if (previous?.[1] != null && time - previous[0] <= 5000) ctx.lineTo(x, yFor(value));
+    if (previous?.[1] != null && time - previous[0] <= maxGap) ctx.lineTo(x, yFor(value));
     else ctx.moveTo(x, yFor(value));
   });
   ctx.strokeStyle = color;
@@ -500,6 +553,98 @@ function clearCharts() {
   for (const chart of Object.values(charts)) chart.samples.length = 0;
 }
 
+let alertsSignature = "";
+let alertConfigLoaded = false;
+
+function renderSensors(sensors) {
+  const cpuExtra = [
+    clockFreq(sensors?.cpu?.clock_mhz),
+    watts(sensors?.cpu?.power_w),
+    volts(sensors?.cpu?.voltage_v),
+  ].filter(Boolean).join(" · ");
+  const cpuTelemetry = byId("cpu-telemetry");
+  cpuTelemetry.hidden = !cpuExtra;
+  setText(cpuTelemetry, cpuExtra);
+
+  write("sensors-source", sensors?.source ? "Źródło: " + sensors.source : "Brak aktywnego źródła sensorów");
+  renderLines("sensor-fans", (sensors?.fans ?? []).map(f => [f.name, format.format(f.rpm) + " RPM"]), "Brak odczytów wentylatorów.");
+  renderLines("sensor-power", (sensors?.power ?? []).map(p => [p.name, format.format(p.value) + " W"]), "Brak odczytów poboru mocy.");
+  renderLines("sensor-voltages", (sensors?.voltages ?? []).map(v => [v.name, volts(v.value)]), "Brak odczytów napięć.");
+  renderLines("sensor-temps", (sensors?.temperatures ?? []).map(t => [t.name, temperature(t.value)]), "Brak dodatkowych temperatur.");
+}
+
+function populateAlertForm(config) {
+  if (!config || alertConfigLoaded) return;
+  alertConfigLoaded = true;
+  byId("alert-cpu-warn").value = String(config.cpu_temp_warn ?? 85);
+  byId("alert-cpu-crit").value = String(config.cpu_temp_crit ?? 95);
+  byId("alert-gpu-warn").value = String(config.gpu_temp_warn ?? 85);
+  byId("alert-gpu-crit").value = String(config.gpu_temp_crit ?? 95);
+  byId("alert-ram-warn").value = String(config.ram_percent_warn ?? 90);
+  byId("alert-vol-warn").value = String(config.volume_percent_warn ?? 90);
+  byId("alert-disk-warn").value = String(config.disk_temp_warn ?? 60);
+  byId("alert-disk-health").checked = config.disk_health !== false;
+}
+
+function renderAlerts(alerts, config, history) {
+  populateAlertForm(config);
+  const active = alerts ?? [];
+  const banner = byId("alerts-banner");
+  banner.hidden = active.length === 0;
+  const sig = JSON.stringify(active.map(a => [a.id, a.level, a.title, a.detail]));
+  if (sig !== alertsSignature) {
+    alertsSignature = sig;
+    write("alerts-count", active.length ? String(active.length) : "");
+    const fragment = document.createDocumentFragment();
+    for (const item of active) {
+      const pill = document.createElement("div");
+      pill.className = "alert-item " + (item.level === "critical" ? "critical" : "warning");
+      const title = document.createElement("strong");
+      title.textContent = item.title;
+      const detail = document.createElement("span");
+      detail.textContent = item.detail;
+      pill.append(title, detail);
+      fragment.append(pill);
+    }
+    byId("alerts-list").replaceChildren(fragment);
+  }
+  const histLines = (history ?? []).slice(0, 15).map(item => [
+    item.title + " (" + (item.level === "critical" ? "krytyczny" : "ostrzeżenie") + ")",
+    item.detail + (item.time ? " · " + new Date(item.time).toLocaleTimeString("pl-PL") : ""),
+  ]);
+  renderLines("alerts-history", histLines, "Brak zarejestrowanych alertów w tej sesji.");
+}
+
+async function loadHistory(windowSec) {
+  chartWindowSeconds = windowSec;
+  for (const btn of windowButtons) {
+    const active = Number(btn.dataset.window) === windowSec;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  }
+  try {
+    const response = await fetch("/api/history?window=" + windowSec, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) return;
+    const payload = await response.json();
+    if (chartWindowSeconds !== windowSec) return;
+    clearCharts();
+    for (const point of payload.samples ?? []) {
+      charts.cpu.samples.push([point.t, point.cpu]);
+      charts.igpu.samples.push([point.t, point.igpu]);
+      charts.ram.samples.push([point.t, point.ram]);
+      charts.download.samples.push([point.t, point.download]);
+      charts.upload.samples.push([point.t, point.upload]);
+    }
+    if (payload.samples?.length) lastSample = payload.samples.at(-1).t;
+    drawCharts();
+  } catch {
+    // Keep live samples if history fetch fails transiently.
+  }
+}
+
 function render(data) {
   ui.dashboard.hidden = false;
   byId("subtitle").hidden = false;
@@ -527,6 +672,8 @@ function render(data) {
     byId("cpu-heading").title = "";
   }
   updateGpus(data.gpus);
+  renderSensors(data.sensors);
+  renderAlerts(data.alerts, data.alert_config, data.alert_history);
 
   const download = data.network?.[0];
   const upload = data.network?.[1];
@@ -540,7 +687,15 @@ function render(data) {
   diskProcessRankings = { drives: data.drives, physical: data.disk_process_io_by_drive, overall: data.process_disk_io };
   renderDiskProcessRankings();
   apuLinks.update(combined ? data.igpu : null, data.drives, data.cpu);
-  processes = data.processes;
+  const gpuUsageMap = data.gpu_processes?.gpu;
+  const vramUsageMap = data.gpu_processes?.vram;
+  processes = (gpuUsageMap || vramUsageMap)
+    ? data.processes.map(item => ({
+      ...item,
+      gpu: gpuUsageMap ? (gpuUsageMap[item.pid] ?? null) : null,
+      vram: vramUsageMap ? (vramUsageMap[item.pid] ?? null) : null,
+    }))
+    : data.processes;
   renderProcesses();
   renderRanking("top-cpu", processes, percent, "cpu");
   renderRanking("top-ram", processes, bytes, "ram");
@@ -566,10 +721,11 @@ function render(data) {
   if (lastSample !== data.sampled_at) {
     if (lastSample !== null && data.sampled_at < lastSample) clearCharts();
     const values = { cpu: data.cpu, igpu: data.igpu?.usage, ram: data.ram.percent, download, upload };
+    const spanMs = chartWindowSeconds * 1000;
     for (const [metric, value] of Object.entries(values)) {
       const history = charts[metric].samples;
       history.push([data.sampled_at, value]);
-      while (data.sampled_at - history[0][0] > 120000) history.shift();
+      while (data.sampled_at - history[0][0] > spanMs) history.shift();
     }
     lastSample = data.sampled_at;
     drawCharts();
@@ -651,6 +807,62 @@ for (const button of sortButtons) {
   });
 }
 gpuSelect.addEventListener("change", renderGpu);
+
+for (const button of windowButtons) {
+  button.addEventListener("click", () => {
+    const nextWindow = Number(button.dataset.window);
+    if (nextWindow && nextWindow !== chartWindowSeconds) loadHistory(nextWindow);
+  });
+}
+
+byId("export-csv").addEventListener("click", () => {
+  window.location.assign("/api/export?format=csv&window=" + chartWindowSeconds);
+});
+byId("export-json").addEventListener("click", () => {
+  window.location.assign("/api/export?format=json&window=" + chartWindowSeconds);
+});
+
+const alertsToggle = byId("alerts-toggle");
+const alertsSettings = byId("alerts-settings");
+alertsToggle.addEventListener("click", () => {
+  const open = alertsSettings.hidden;
+  alertsSettings.hidden = !open;
+  alertsToggle.setAttribute("aria-expanded", String(open));
+});
+
+byId("alerts-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const statusEl = byId("alerts-save-status");
+  setText(statusEl, "Zapisywanie…");
+  const payload = {
+    cpu_temp_warn: Number(byId("alert-cpu-warn").value),
+    cpu_temp_crit: Number(byId("alert-cpu-crit").value),
+    gpu_temp_warn: Number(byId("alert-gpu-warn").value),
+    gpu_temp_crit: Number(byId("alert-gpu-crit").value),
+    ram_percent_warn: Number(byId("alert-ram-warn").value),
+    volume_percent_warn: Number(byId("alert-vol-warn").value),
+    disk_temp_warn: Number(byId("alert-disk-warn").value),
+    disk_health: Boolean(byId("alert-disk-health").checked),
+  };
+  try {
+    const response = await fetch("/api/alerts/config", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Stan-PC-Action": "update-alerts",
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(6000),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "HTTP " + response.status);
+    alertConfigLoaded = false;
+    populateAlertForm(body.alerts);
+    setText(statusEl, "Zapisano progi alertów.");
+  } catch (error) {
+    setText(statusEl, "Błąd: " + (error?.message || "nie udało się zapisać."));
+  }
+});
 
 const addressInput = byId("address");
 addressInput.value = window.location.hostname;
