@@ -2,17 +2,34 @@ param(
     [string]$Address,
     [string]$SshUser,
     [string]$RemoteDirectory = 'RemoteHwinfo',
-    [switch]$ReplaceCertificate
+    [switch]$ReplaceCertificate,
+    [switch]$VerifyOnly
 )
 
 $ErrorActionPreference = 'Stop'
 if (!$Address) { $Address = Read-Host 'Adres IPv4 Ubuntu' }
-if (!$SshUser) { $SshUser = Read-Host 'Uzytkownik SSH na Ubuntu' }
 $ip = $null
 if ($Address -notmatch '^(\d{1,3}\.){3}\d{1,3}$' -or
     ![Net.IPAddress]::TryParse($Address, [ref]$ip) -or $ip.ToString() -ne $Address) {
     throw 'Podaj poprawny adres IPv4 Ubuntu.'
 }
+function Open-TerminalDashboard([string]$HostAddress) {
+    $url = "https://${HostAddress}:8780/"
+    # mkcert does not publish revocation lists. Schannel still validates trust and the host name.
+    $state = & curl.exe --silent --show-error --fail --ssl-revoke-best-effort --retry 4 --retry-connrefused --max-time 8 "${url}api/terminal/state"
+    if ($LASTEXITCODE -ne 0 -or !(($state | ConvertFrom-Json).enabled)) {
+        throw "Nie udalo sie potwierdzic gotowosci terminala pod $url."
+    }
+    Write-Host "Terminal SSH jest gotowy pod $url"
+    Start-Process $url
+}
+
+if ($VerifyOnly) {
+    Open-TerminalDashboard $Address
+    return
+}
+
+if (!$SshUser) { $SshUser = Read-Host 'Uzytkownik SSH na Ubuntu' }
 if ($SshUser -notmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]*[$]?$') {
     throw 'Podaj login lokalnego konta Ubuntu.'
 }
@@ -128,13 +145,7 @@ try {
     & $ssh -t -o StrictHostKeyChecking=yes $target "printf %s $script64 | base64 -d | bash -s -- $directory64 $remoteStage $Address $replace"
     if ($LASTEXITCODE -ne 0) { throw 'Konfiguracja na Ubuntu nie powiodla sie. Sprawdz komunikat SSH.' }
 
-    $url = "https://${Address}:8780/"
-    $state = & curl.exe --silent --show-error --fail --retry 4 --retry-connrefused --max-time 8 "${url}api/terminal/state"
-    if ($LASTEXITCODE -ne 0 -or !(($state | ConvertFrom-Json).enabled)) {
-        throw "Nie udalo sie potwierdzic gotowosci terminala pod $url."
-    }
-    Write-Host "Terminal SSH jest gotowy pod $url"
-    Start-Process $url
+    Open-TerminalDashboard $Address
 } finally {
     Remove-Item -LiteralPath $localStage -Recurse -Force
 }

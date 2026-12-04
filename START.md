@@ -98,6 +98,8 @@ Na komputerze z Windows 11, z którego otwierasz panel, uruchom w katalogu aktua
 
 Wpisz login konta SSH na Ubuntu z uprawnieniami sudo. Ubuntu musi mieć uruchomiony OpenSSH i dostęp do GitHuba. Jeśli klient SSH pyta o zaufanie do hosta przy pierwszym połączeniu, porównaj odcisk klucza z odciskiem wyświetlonym na Ubuntu. Skrypt w razie potrzeby instaluje mkcert przez WinGet lub pobiera zweryfikowaną wersję przenośną, przygotowuje certyfikat, przesyła pliki przez SSH, instaluje lub aktualizuje usługę `stan-pc` i otwiera panel HTTPS. SSH i sudo mogą poprosić o hasło.
 
+Jeśli konfiguracja na Ubuntu zakończyła się, a ostatni test HTTPS się nie powiódł, użyj `-VerifyOnly`, aby ponownie sprawdzić i otworzyć istniejący panel.
+
 Instalator domyślnie używa katalogu `~/RemoteHwinfo` na Ubuntu. Dla innego katalogu użyj np. `-RemoteDirectory /opt/RemoteHwinfo`, jeśli konto ma do niego dostęp zapisu. Gdy świadomie wymieniasz istniejący certyfikat, dodaj `-ReplaceCertificate`. Dostęp z innych przeglądarek po wymianie wymaga zaufania do wystawcy nowego certyfikatu.
 
 ### Konfiguracja ręczna
