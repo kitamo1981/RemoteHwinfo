@@ -51,9 +51,7 @@ ASSETS = {
 
 
 def load_config(path):
-    if not path.exists():
-        return None, frozenset(), None
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     # Accept the obsolete access_code field in existing configurations.
     if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code", "ssh_terminal"}:
         raise ValueError("Użyj pól host_ip, viewer_ips i ssh_terminal.")

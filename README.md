@@ -8,7 +8,7 @@ Stan PC monitors computer performance over your local network. Run it on the com
 - GPU and VRAM usage on supported NVIDIA cards, plus a combined **CPU + iGPU** view on supported processors. Animated PCB traces show activity across the GPU, memory, and drives.
 - Current read and write rates per physical drive, totals since Stan PC started, and an estimated hourly write rate. With disk event tracing enabled, each drive also shows separate Top 5 process rankings for reads and writes, both for the current session and for the last 60 minutes.
 - Network download and upload rates and a process list. GPU and VRAM process rankings depend on the operating system and driver.
-- Optional SSH terminal under **Sieć** (Network). Enabling it uses HTTPS for the dashboard, prompts for the monitored computer's SSH credentials, and keeps the terminal session alive across page reloads. See the [SSH setup guide (Polish)](START.md#terminal-ssh-pod-sekcją-sieć).
+- The SSH terminal under **Sieć** (Network) enables itself when a TLS certificate and the local SSH host key are available. The HTTPS dashboard prompts for the monitored computer's SSH credentials and keeps the session alive across page reloads. See the [SSH setup guide (Polish)](START.md#terminal-ssh-pod-sekcją-sieć).
 
 ## Screenshots
 

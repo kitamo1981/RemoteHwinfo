@@ -185,7 +185,7 @@
       showLogin();
     } else {
       state.textContent = "Wyłączony";
-      notice.textContent = "Terminal SSH można włączyć na monitorowanym komputerze.";
+      notice.textContent = "Terminal uruchomi się po przygotowaniu HTTPS (tls/panel.pem i tls/panel-key.pem) oraz lokalnego serwera SSH.";
     }
   }).catch(() => { state.textContent = "Niedostępny"; });
 })();

@@ -86,41 +86,36 @@ Starsze pole `access_code` jest ignorowane, więc dotychczasowe pliki konfigurac
 
 ## Terminal SSH pod sekcją Sieć
 
-Terminal jest opcjonalny. Włącz go osobno na każdym monitorowanym komputerze, na którym chcesz mieć dostęp do powłoki.
+Terminal włącza się automatycznie po przygotowaniu certyfikatu HTTPS i klucza hosta lokalnego OpenSSH. Standardowa konfiguracja używa portu SSH 22 i nie wymaga zmian w `konfiguracja.json`.
 
-1. Na monitorowanym komputerze uruchom OpenSSH Server. Sprawdź, czy konto może zalogować się lokalnie za pomocą `ssh -o PreferredAuthentications=password LOGIN@127.0.0.1`. Terminal używa powłoki logowania konta na Linuksie. Na Windowsie ustaw PowerShell jako domyślną powłokę według [instrukcji Microsoft](https://learn.microsoft.com/pl-pl/windows-server/administration/openssh/openssh-server-configuration#konfigurowanie-domyślnej-powłoki-dla-protokołu-ssh-w-systemie-windows).
-2. Przygotuj certyfikat TLS w formacie PEM dla adresu IPv4, przez który otwierasz panel, oraz jego klucz prywatny. Przeglądarka musi ufać wystawcy. Jeśli używasz własnego lokalnego CA, na urządzenia odbiorcze przenieś wyłącznie publiczny certyfikat CA. Klucz prywatny TLS trzymaj w katalogu dostępnym tylko dla użytkownika monitora. Python potrzebuje pliku klucza PEM bez hasła, aby uruchomić usługę automatycznie.
-3. Na monitorowanym komputerze utwórz plik `known_hosts` z publicznym kluczem lokalnej usługi SSH. Dla domyślnego portu 22 wiersz ma format `127.0.0.1 ssh-ed25519 KLUCZ_PUBLICZNY`. Dla innego portu użyj np. `[127.0.0.1]:2222 ssh-ed25519 KLUCZ_PUBLICZNY`. Klucz odczytaj z pliku publicznego serwera.
+1. Uruchom OpenSSH Server na monitorowanym komputerze. Sprawdź logowanie lokalne poleceniem `ssh -o PreferredAuthentications=password LOGIN@127.0.0.1`. Terminal używa powłoki logowania konta na Linuksie. Na Windowsie ustaw PowerShell jako domyślną powłokę według [instrukcji Microsoft](https://learn.microsoft.com/pl-pl/windows-server/administration/openssh/openssh-server-configuration#konfigurowanie-domyślnej-powłoki-dla-protokołu-ssh-w-systemie-windows).
+2. Zapisz certyfikat PEM jako `tls/panel.pem`, a odpowiadający mu klucz prywatny jako `tls/panel-key.pem`, względem katalogu konfiguracji monitora. Certyfikat musi obejmować adres IP wpisywany w przeglądarce. Przeglądarka musi ufać jego wystawcy. Klucz TLS powinien być dostępny wyłącznie dla użytkownika monitora i zapisany w formacie PEM bez hasła.
 
-   Ubuntu lub Debian, przy domyślnej lokalizacji klucza i porcie 22:
+   Przykład z [mkcert](https://github.com/FiloSottile/mkcert) dla Ubuntu pod adresem `192.168.1.35`. Polecenia wykonaj na urządzeniu, z którego otwierasz panel, po zainstalowaniu mkcert. Zastąp adres adresem monitorowanego komputera.
 
-   ```bash
-   awk '{print "127.0.0.1", $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub > known_hosts
+   ```text
+   mkcert -install
+   mkcert -cert-file panel.pem -key-file panel-key.pem 192.168.1.35
    ```
 
-   Windows, przy domyślnej lokalizacji klucza i porcie 22, w PowerShellu:
+   Oba wygenerowane pliki przenieś bezpiecznie do katalogu `tls` na monitorowanym komputerze. Na Linuksie ustaw `chmod 600 tls/panel-key.pem` jako użytkownik uruchamiający monitor. Klucz CA `rootCA-key.pem` pozostaje na urządzeniu, które utworzyło certyfikat. Na dodatkowych urządzeniach odbiorczych zainstaluj tylko publiczny certyfikat CA.
+3. Zrestartuj monitor i otwórz podany adres HTTPS, na przykład `https://192.168.1.35:8780/`. Panel od razu pokaże okno logowania do SSH. **Pomiń** otwiera sam podgląd, a **Sieć → Terminal SSH → Połącz** przywraca formularz. Na hosty mieszające HTTP i HTTPS wchodź bezpośrednio przez adres podany przez monitor.
 
-   ```powershell
-   $sshHostKey = (Get-Content "$env:ProgramData\ssh\ssh_host_ed25519_key.pub").Split(' ')
-   "127.0.0.1 $($sshHostKey[0]) $($sshHostKey[1])" | Set-Content -Encoding ascii known_hosts
-   ```
+Monitor sprawdza publiczne klucze OpenSSH w `/etc/ssh` na Linuksie i `%ProgramData%/ssh` na Windowsie. Jeśli katalog konfiguracji zawiera plik `known_hosts`, monitor używa zapisanych tam kluczy. Dla portu 22 wiersz ma format `127.0.0.1 ssh-ed25519 KLUCZ_PUBLICZNY`. Dla własnego portu, np. 2222, wpisz `[127.0.0.1]:2222 ssh-ed25519 KLUCZ_PUBLICZNY`. Klucz odczytaj z pliku publicznego tego serwera.
 
-4. Dodaj do `konfiguracja.json` pole `ssh_terminal`. Ścieżki względne liczą się od katalogu konfiguracji.
+Pole `ssh_terminal` możesz pominąć lub ustawić na `null`, aby użyć automatycznej konfiguracji. W trybie automatycznym podgląd pozostaje dostępny przez HTTP, gdy certyfikat, klucz lub biblioteka terminala nie są gotowe. Ustaw `"ssh_terminal": false`, żeby wyłączyć terminal. Własne ścieżki i port można podać jawnie:
 
-   ```json
-   {
-     "host_ip": "192.168.1.35",
-     "viewer_ips": ["192.168.1.71"],
-     "ssh_terminal": {
-       "certificate": "tls/panel.pem",
-       "private_key": "tls/panel-key.pem",
-       "known_hosts": "known_hosts",
-       "port": 22
-     }
-   }
-   ```
-
-5. Zrestartuj monitor i otwórz adres HTTPS, np. `https://192.168.1.35:8780/`. Panel od razu pokaże okno logowania do SSH. **Pomiń** otwiera sam podgląd, a **Sieć → Terminal SSH → Połącz** przywraca formularz. Na hosty mieszające HTTP i HTTPS wchodź bezpośrednio przez adres podany przez monitor.
+```json
+{
+  "host_ip": "192.168.1.35",
+  "ssh_terminal": {
+    "certificate": "tls/panel.pem",
+    "private_key": "tls/panel-key.pem",
+    "known_hosts": "known_hosts",
+    "port": 2222
+  }
+}
+```
 
 Odświeżenie strony w tej samej przeglądarce przywraca aktywną sesję i ostatnie wyjście terminala. **Rozłącz**, polecenie `exit`, restart monitora lub około pięciu minut bez kontaktu z przeglądarką kończą sesję. Logowanie używa konta SSH, np. hasła konta Windows, a nie kodu PIN Windows Hello. Konfiguracja pozostawia polecenia w granicach uprawnień tego konta. Hasło jest przekazywane lokalnemu serwerowi SSH przy logowaniu. Do wznowienia używana jest sesja przeglądarki.
 
@@ -136,7 +131,7 @@ New-NetFirewallRule -DisplayName 'Stan PC LAN' -Direction Inbound -Action Allow 
 
 Przy ustawionej liście odbiorców możesz też zawęzić regułę zapory do ich adresów. Wstaw ich IPv4 w miejsce `LocalSubnet`. Regułę usuniesz poleceniem `Remove-NetFirewallRule -DisplayName 'Stan PC LAN'`.
 
-Panel używa HTTP w konfiguracji domyślnej i HTTPS po włączeniu terminala SSH. Nie przekierowuj portu na routerze.
+Panel używa HTTPS, gdy terminal SSH jest gotowy. Podgląd bez terminala jest dostępny przez HTTP. Nie przekierowuj portu na routerze.
 
 ## Jak odczytywać dane
 

@@ -4,6 +4,8 @@ from collections import deque
 from dataclasses import dataclass
 from http.cookies import CookieError, SimpleCookie
 import json
+import logging
+import os
 from pathlib import Path
 import secrets
 import ssl
@@ -18,40 +20,95 @@ OUTPUT_LIMIT = 256 * 1024
 BODY_LIMIT = 64 * 1024
 
 
+DEFAULT_CERTIFICATE = "tls/panel.pem"
+DEFAULT_PRIVATE_KEY = "tls/panel-key.pem"
+DEFAULT_KNOWN_HOSTS = "known_hosts"
+
+
+def system_host_keys():
+    if os.name == "nt":
+        directory = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "ssh"
+    else:
+        directory = Path("/etc/ssh")
+    return (directory / f"ssh_host_{kind}_key.pub" for kind in ("ed25519", "ecdsa", "rsa"))
+
+
 @dataclass(frozen=True)
 class TerminalSettings:
     tls: ssl.SSLContext
-    known_hosts: Path
+    host_keys: tuple
     port: int
+
+    @property
+    def host(self):
+        return "127.0.0.1" if self.port == 22 else f"[127.0.0.1]:{self.port}"
 
     @classmethod
     def load(cls, data, config_path):
-        if data is None:
+        if data is False:
             return None
+        directory = config_path.parent
+        if data is None:
+            certificate = directory / DEFAULT_CERTIFICATE
+            private_key = directory / DEFAULT_PRIVATE_KEY
+            try:
+                if not (certificate.is_file() and private_key.is_file()):
+                    return None
+                return cls.from_paths(certificate, private_key, directory / DEFAULT_KNOWN_HOSTS, 22)
+            except (OSError, ValueError) as error:
+                logging.getLogger(__name__).warning("Terminal SSH niedostępny: %s", error)
+                return None
+
+        paths = {
+            "certificate": DEFAULT_CERTIFICATE,
+            "private_key": DEFAULT_PRIVATE_KEY,
+            "known_hosts": DEFAULT_KNOWN_HOSTS,
+        }
+        if (not isinstance(data, dict) or set(data) - {*paths, "port"}
+                or any(not isinstance(data.get(field, fallback), str) or not data.get(field, fallback)
+                       for field, fallback in paths.items())):
+            raise ValueError("ssh_terminal musi być ustawieniem false lub obiektem z opcjonalnymi ścieżkami i portem.")
+        port = data.get("port", 22)
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("ssh_terminal.port musi być liczbą z zakresu 1–65535.")
+        certificate, private_key, known_hosts = (
+            directory / data.get(field, fallback) for field, fallback in paths.items()
+        )
+        return cls.from_paths(certificate, private_key, known_hosts, port,
+                              require_known_hosts="known_hosts" in data)
+
+    @classmethod
+    def from_paths(cls, certificate, private_key, known_hosts, port, require_known_hosts=False):
         try:
             import paramiko
         except ImportError as error:
             raise ValueError("Terminal SSH wymaga biblioteki Paramiko. Uruchom instalator Stan PC.") from error
-        required = ("certificate", "private_key", "known_hosts")
-        if (not isinstance(data, dict) or set(data) - {*required, "port"}
-                or any(not isinstance(data.get(field), str) or not data[field] for field in required)):
-            raise ValueError("ssh_terminal wymaga ścieżek certificate, private_key i known_hosts.")
-        port = data.get("port", 22)
-        if type(port) is not int or not 1 <= port <= 65535:
-            raise ValueError("ssh_terminal.port musi być liczbą z zakresu 1–65535.")
-        certificate, private_key, known_hosts = (config_path.parent / data[field] for field in required)
+
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version = ssl.TLSVersion.TLSv1_2
         # The key must be readable by the monitor without an interactive prompt.
         tls.load_cert_chain(certificate, private_key, password="")
         host = "127.0.0.1" if port == 22 else f"[127.0.0.1]:{port}"
         try:
-            keys = paramiko.HostKeys(str(known_hosts))
-        except paramiko.SSHException as error:
-            raise ValueError("Nie można wczytać klucza SSH z pliku known_hosts.") from error
-        if not keys.lookup(host):
-            raise ValueError(f"W pliku known_hosts brakuje klucza SSH dla {host}.")
-        return cls(tls, known_hosts, port)
+            if require_known_hosts or known_hosts.exists():
+                keys = paramiko.HostKeys(str(known_hosts)).lookup(host)
+                if not keys:
+                    raise ValueError(f"W pliku known_hosts brakuje klucza SSH dla {host}.")
+                return cls(tls, tuple(keys.values()), port)
+
+            keys = []
+            for path in system_host_keys():
+                if path.is_file():
+                    entry = paramiko.hostkeys.HostKeyEntry.from_line(
+                        f"{host} {path.read_text(encoding='ascii').strip()}"
+                    )
+                    if entry is not None and entry.key is not None:
+                        keys.append(entry.key)
+            if not keys:
+                raise ValueError("Brak publicznego klucza lokalnego OpenSSH. Sprawdź instalację SSH lub known_hosts.")
+            return cls(tls, tuple(keys), port)
+        except (paramiko.SSHException, paramiko.hostkeys.InvalidHostKey, UnicodeError) as error:
+            raise ValueError("Nie można wczytać publicznego klucza hosta SSH.") from error
 
 
 class Session:
@@ -163,7 +220,8 @@ class TerminalSessions:
         client = paramiko.SSHClient()
         retained = False
         try:
-            client.load_host_keys(str(self.settings.known_hosts))
+            for key in self.settings.host_keys:
+                client.get_host_keys().add(self.settings.host, key.get_name(), key)
             client.connect("127.0.0.1", port=self.settings.port, username=username,
                            password=password, allow_agent=False, look_for_keys=False,
                            timeout=5, banner_timeout=5, auth_timeout=8, channel_timeout=5)
@@ -187,9 +245,9 @@ class TerminalSessions:
         except paramiko.AuthenticationException as error:
             raise TerminalError(401, "SSH odrzuciło login lub hasło.") from error
         except paramiko.BadHostKeyException as error:
-            raise TerminalError(502, "Klucz hosta SSH nie zgadza się z known_hosts.") from error
+            raise TerminalError(502, "Klucz hosta SSH różni się od klucza zapisanego na monitorowanym komputerze.") from error
         except (OSError, EOFError, paramiko.SSHException) as error:
-            raise TerminalError(502, "Nie udało się otworzyć sesji. Sprawdź usługę SSH i known_hosts.") from error
+            raise TerminalError(502, "Nie udało się otworzyć sesji. Sprawdź lokalną usługę SSH i klucz hosta.") from error
         finally:
             with self.lock:
                 self.pending -= 1
