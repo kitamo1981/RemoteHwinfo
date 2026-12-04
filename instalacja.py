@@ -22,8 +22,12 @@ def prepare():
         print("Tworzę środowisko Pythona dla Stan PC.", flush=True)
         subprocess.run([sys.executable, "-m", "venv", venv], check=True)
 
-    _, version = REQUIREMENTS.read_text(encoding="utf-8").strip().split("==", 1)
-    probe = f"import psutil, sys; sys.exit(psutil.__version__ != {version!r})"
+    versions = dict(line.split("==") for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines())
+    probe = (
+        "import paramiko, psutil, sys; "
+        f"sys.exit(psutil.__version__ != {versions['psutil']!r} "
+        f"or paramiko.__version__ != {versions['paramiko']!r})"
+    )
 
     def install(requirements, *options):
         if not works("-m", "pip", "--version"):
@@ -31,10 +35,10 @@ def prepare():
         subprocess.run([python, "-m", "pip", "install", *options, "-r", requirements], check=True)
 
     if not works("-c", probe):
-        print(f"Instaluję psutil {version}.", flush=True)
+        print("Instaluję biblioteki monitora i terminala SSH.", flush=True)
         install(REQUIREMENTS, "--force-reinstall")
         if not works("-c", probe):
-            raise RuntimeError("psutil jest zainstalowany, ale nie można go załadować.")
+            raise RuntimeError("Nie można załadować bibliotek monitora i terminala SSH.")
     if windows:
         if not python.with_name("pythonw.exe").is_file() or not works("-c", "import tkinter"):
             raise RuntimeError("Zainstaluj pełną wersję Pythona dla Windows z obsługą Tcl/Tk.")

@@ -1,0 +1,54 @@
+.ssh-panel {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.ssh-panel > summary { cursor: pointer; font-weight: 650; }
+#ssh-state { margin-left: .55rem; color: var(--muted); font-size: .79rem; font-weight: 500; }
+#ssh-state[data-connected="true"] { color: var(--accent); }
+.ssh-controls {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+}
+.ssh-controls button { font-size: .83rem; }
+#ssh-screen {
+  height: clamp(210px, 42vh, 360px);
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #070d14;
+}
+#ssh-screen:focus-within { border-color: var(--accent); }
+#ssh-login {
+  width: min(390px, calc(100% - 24px));
+  padding: 23px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: linear-gradient(148deg, #172533, #101924 72%);
+  box-shadow: 0 20px 70px #0009;
+}
+#ssh-login::backdrop { background: #080d15bf; }
+.ssh-login-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.ssh-login-head h2 { font-size: 19px; }
+.ssh-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #33564f;
+  border-radius: 8px;
+  color: var(--accent);
+  background: #122a28;
+  font: 700 16px ui-monospace, monospace;
+}
+#ssh-form > input { width: 100%; margin: 4px 0 12px; }
+#ssh-error { color: #ffb795; font-size: .86rem; }
+.ssh-login-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+#ssh-submit { background: var(--accent); color: #102323; font-weight: 650; }
+#ssh-submit:disabled { opacity: .65; }

@@ -1,4 +1,4 @@
-"""Read-only local network performance dashboard."""
+"""Local network performance dashboard."""
 import argparse
 import csv
 import hashlib
@@ -21,6 +21,7 @@ from hourly_disks import DiskMeasurements
 from disk_trace import DiskProcessTrace
 from nvml_pcie import read_pcie
 from process_disk_io import ProcessDiskIO
+from ssh_terminal import TerminalSessions, TerminalSettings, handle_terminal
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "konfiguracja.json"
@@ -29,6 +30,11 @@ LAN_RANGES = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "1
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/terminal.js": ("terminal.js", "text/javascript; charset=utf-8"),
+    "/terminal.css": ("terminal.css", "text/css; charset=utf-8"),
+    "/vendor/xterm.js": ("vendor/xterm/xterm.js", "text/javascript; charset=utf-8"),
+    "/vendor/addon-fit.js": ("vendor/xterm/addon-fit.js", "text/javascript; charset=utf-8"),
+    "/vendor/xterm.css": ("vendor/xterm/xterm.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/hardware.js": ("hardware.js", "text/javascript; charset=utf-8"),
     "/hardware-atlas.png": ("hardware-atlas.png", "image/png"),
@@ -46,11 +52,11 @@ ASSETS = {
 
 def load_config(path):
     if not path.exists():
-        return None, frozenset()
+        return None, frozenset(), None
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     # Accept the obsolete access_code field in existing configurations.
-    if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code"}:
-        raise ValueError("Użyj pól host_ip i viewer_ips.")
+    if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code", "ssh_terminal"}:
+        raise ValueError("Użyj pól host_ip, viewer_ips i ssh_terminal.")
     host = data.get("host_ip")
     viewers = data.get("viewer_ips", [])
     if host is not None and not isinstance(host, str):
@@ -58,7 +64,8 @@ def load_config(path):
     if not isinstance(viewers, list) or not all(isinstance(ip, str) for ip in viewers):
         raise ValueError("viewer_ips musi być listą adresów IPv4 zapisanych jako tekst.")
     return (ipaddress.IPv4Address(host) if host is not None else None,
-            frozenset(map(ipaddress.IPv4Address, viewers)))
+            frozenset(map(ipaddress.IPv4Address, viewers)),
+            TerminalSettings.load(data.get("ssh_terminal"), path))
 
 
 def local_networks():
@@ -702,6 +709,29 @@ class Monitor:
             previous_disk, previous_aggregate, previous_net, previous_time = disk, aggregate, net, now
 
 
+class DashboardServer(ThreadingHTTPServer):
+    terminal = None
+
+    @property
+    def scheme(self):
+        return "https" if self.terminal else "http"
+
+    def process_request_thread(self, request, client_address):
+        if self.terminal:
+            try:
+                request.settimeout(5)
+                request = self.terminal.settings.tls.wrap_socket(request, server_side=True)
+            except OSError:
+                self.shutdown_request(request)
+                return
+        super().process_request_thread(request, client_address)
+
+    def server_close(self):
+        if self.terminal:
+            self.terminal.close()
+        super().server_close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -710,16 +740,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def send_body(self, status, content_type, body):
+    def send_body(self, status, content_type, body, headers=()):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        style = "'self' 'unsafe-inline'" if self.server.terminal else "'self'"
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         f"default-src 'none'; script-src 'self'; style-src {style}; "
                          "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        for name, value in headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -733,6 +766,8 @@ class Handler(BaseHTTPRequestHandler):
         static_path = self.path.partition("?")[0]
         if not self.client_allowed():
             self.send_body(403, "text/plain", b"Forbidden")
+        elif static_path.startswith("/api/terminal/"):
+            handle_terminal(self)
         elif static_path in self.server.assets:
             content_type, body = self.server.assets[static_path]
             self.send_body(200, content_type, body)
@@ -746,11 +781,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(404, "text/plain", b"Not found")
 
     def do_POST(self):
+        if self.path.startswith("/api/terminal/"):
+            if self.client_allowed():
+                handle_terminal(self, post=True)
+            else:
+                self.send_body(403, "text/plain", b"Forbidden")
+            return
         # Cross-site forms cannot send this header. CORS preflights are not supported.
         origin = self.headers.get("Origin")
         if (not self.client_allowed()
                 or self.headers.get("X-Stan-PC-Action") != "reset-hourly-write"
-                or (origin is not None and origin != "http://" + self.headers["Host"])):
+                or (origin is not None and origin != f"{self.server.scheme}://" + self.headers["Host"])):
             self.send_body(403, "text/plain", b"Forbidden")
             return
         if self.path != "/api/disks/reset-hour":
@@ -771,7 +812,7 @@ def argument_parser():
 
 def configured_networks(args):
     try:
-        configured_address, viewers = load_config(args.config)
+        configured_address, viewers, terminal = load_config(args.config)
     except (OSError, ValueError) as error:
         raise ValueError(f"Błąd w {args.config.name}: {error}") from error
     address = args.bind if args.bind is not None else configured_address
@@ -785,10 +826,10 @@ def configured_networks(args):
             raise OSError(f"Nie można odczytać kart sieciowych: {error}") from error
     if address is not None and address not in networks:
         raise ValueError(f"Adres {address} nie należy do aktywnej karty tego komputera. Sprawdź host_ip w konfiguracji.")
-    return address, viewers, networks
+    return address, viewers, networks, terminal
 
 
-def create_server(address, viewers, networks):
+def create_server(address, viewers, networks, terminal=None):
     interface, subnet = networks[address]
     invalid_viewers = sorted(ip for ip in viewers if ip not in subnet)
     if invalid_viewers:
@@ -803,7 +844,7 @@ def create_server(address, viewers, networks):
     assets["/"] = (html_type, html)
     monitor = Monitor(interface)
     try:
-        server = ThreadingHTTPServer((str(address), PORT), Handler)
+        server = DashboardServer((str(address), PORT), Handler)
     except OSError as error:
         raise OSError(f"Nie można uruchomić panelu na {address}:{PORT}. {error}") from error
     server.network = subnet
@@ -811,6 +852,8 @@ def create_server(address, viewers, networks):
     server.host_headers = {f"{address}:{PORT}"}
     server.assets = assets
     server.monitor = monitor
+    if terminal:
+        server.terminal = TerminalSessions(terminal)
     return server
 
 
@@ -818,7 +861,7 @@ def main():
     parser = argument_parser()
     args = parser.parse_args()
     try:
-        address, viewers, networks = configured_networks(args)
+        address, viewers, networks, terminal = configured_networks(args)
     except ValueError as error:
         parser.error(str(error))
     except OSError as error:
@@ -840,7 +883,7 @@ def main():
         else:
             parser.error("Nie znaleziono lokalnego adresu IPv4. Użyj --bind 127.0.0.1 do testu.")
     try:
-        server = create_server(address, viewers, networks)
+        server = create_server(address, viewers, networks, terminal)
     except ValueError as error:
         parser.error(str(error))
     except OSError as error:
@@ -853,7 +896,7 @@ def main():
             if os.name == "posix":
                 signal.signal(signal.SIGTERM, stop)
             server.monitor.start()
-            print(f"Adres panelu: http://{address}:{PORT}/", flush=True)
+            print(f"Adres panelu: {server.scheme}://{address}:{PORT}/", flush=True)
             if viewers:
                 print("Dozwolone adresy odbiorców: " + ", ".join(map(str, sorted(viewers))), flush=True)
             print("Zatrzymanie: Ctrl+C", flush=True)

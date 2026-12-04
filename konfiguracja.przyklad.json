@@ -1,4 +1,5 @@
 {
   "host_ip": "192.168.1.108",
-  "viewer_ips": []
+  "viewer_ips": [],
+  "ssh_terminal": null
 }

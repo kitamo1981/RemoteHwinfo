@@ -5,11 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stan PC</title>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/vendor/xterm.css">
+  <link rel="stylesheet" href="/terminal.css">
   <script defer src="/hardware.js"></script>
   <script defer src="/storage.js"></script>
   <script defer src="/apu-links.js?v=__LINKS_REVISION__"></script>
   <script defer src="/pcie-links.js"></script>
   <script defer src="/app.js?v=__APP_REVISION__"></script>
+  <script defer src="/vendor/xterm.js"></script>
+  <script defer src="/vendor/addon-fit.js"></script>
+  <script defer src="/terminal.js"></script>
 </head>
 <body>
   <main>
@@ -231,6 +236,15 @@
             <p class="pair"><span>↑ Wysyłanie</span><strong id="net-out">—</strong></p>
             <canvas id="upload-chart" aria-label="Wysyłanie w ostatnich 2 minutach" role="img"></canvas>
           </div>
+          <details id="ssh-panel" class="ssh-panel">
+            <summary><span>Terminal SSH</span><span id="ssh-state" role="status">Sprawdzanie…</span></summary>
+            <div class="ssh-controls">
+              <p id="ssh-notice" class="muted" role="status"></p>
+              <button id="ssh-open" type="button" hidden>Połącz</button>
+              <button id="ssh-close" type="button" hidden>Rozłącz</button>
+            </div>
+            <div id="ssh-screen" aria-label="Interaktywny terminal SSH" hidden></div>
+          </details>
         </section>
       </div>
 
@@ -255,5 +269,22 @@
       </section>
     </div>
   </main>
+  <dialog id="ssh-login" aria-labelledby="ssh-title">
+    <form id="ssh-form">
+      <div class="ssh-login-head">
+        <span class="ssh-mark" aria-hidden="true">&gt;_</span>
+        <div><h2 id="ssh-title">Logowanie SSH</h2><p id="ssh-host" class="muted"></p></div>
+      </div>
+      <label for="ssh-user">Login SSH</label>
+      <input id="ssh-user" name="username" required autocomplete="username" maxlength="128" autofocus>
+      <label for="ssh-password">Hasło</label>
+      <input id="ssh-password" name="password" type="password" required autocomplete="current-password" maxlength="1024">
+      <p id="ssh-error" role="alert" hidden></p>
+      <div class="ssh-login-actions">
+        <button id="ssh-skip" type="button">Pomiń</button>
+        <button id="ssh-submit" type="submit">Połącz</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

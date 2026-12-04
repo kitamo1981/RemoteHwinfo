@@ -668,7 +668,7 @@ byId("address-form").addEventListener("submit", event => {
     byId("address-error").hidden = false;
     return;
   }
-  if (address !== window.location.hostname) window.location.assign("http://" + address + ":8780/");
+  if (address !== window.location.hostname) window.location.assign(window.location.protocol + "//" + address + ":8780/");
 });
 let resizeFrame = 0;
 window.addEventListener("resize", () => {

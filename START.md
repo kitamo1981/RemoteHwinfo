@@ -61,7 +61,7 @@ Na Linuksie odczyty NVIDIA wymagają działającego `nvidia-smi`. CPU, RAM, proc
 
 ## Co sprawdza instalator
 
-Instalator sprawdza, czy pliki programu, panelu i grafik z listy `wymagane-pliki.txt` istnieją i mają treść. Komunikat wypisuje brakujące pliki. Odzyskasz je, ponownie rozpakowując pełny ZIP. Instalator używa istniejącego zgodnego Pythona i instaluje potrzebną wersję psutil w środowisku aplikacji (`.venv` na Windowsie, `.venv-linux` na Linuksie). Pobranie zależności wymaga dostępu do repozytorium pakietów.
+Instalator sprawdza, czy pliki programu, panelu i grafik z listy `wymagane-pliki.txt` istnieją i mają treść. Komunikat wypisuje brakujące pliki. Odzyskasz je, ponownie rozpakowując pełny ZIP. Instalator używa istniejącego zgodnego Pythona i instaluje potrzebne biblioteki Pythona w środowisku aplikacji (`.venv` na Windowsie, `.venv-linux` na Linuksie). Pobranie zależności wymaga dostępu do repozytorium pakietów.
 
 Dodatkowe odczyty NVIDIA przez `nvidia-smi` i temperatury przez Libre Hardware Monitor zależą od sprzętu i konfiguracji. Instalator przygotowuje podstawowy monitor i pozostawia sterowniki, zaporę oraz `konfiguracja.json` bez zmian.
 
@@ -84,6 +84,46 @@ Aby zapisać ustawienia na monitorowanym komputerze, skopiuj plik **konfiguracja
 
 Starsze pole `access_code` jest ignorowane, więc dotychczasowe pliki konfiguracji działają po aktualizacji.
 
+## Terminal SSH pod sekcją Sieć
+
+Terminal jest opcjonalny. Włącz go osobno na każdym monitorowanym komputerze, na którym chcesz mieć dostęp do powłoki.
+
+1. Na monitorowanym komputerze uruchom OpenSSH Server. Sprawdź, czy konto może zalogować się lokalnie za pomocą `ssh -o PreferredAuthentications=password LOGIN@127.0.0.1`. Terminal używa powłoki logowania konta na Linuksie. Na Windowsie ustaw PowerShell jako domyślną powłokę według [instrukcji Microsoft](https://learn.microsoft.com/pl-pl/windows-server/administration/openssh/openssh-server-configuration#konfigurowanie-domyślnej-powłoki-dla-protokołu-ssh-w-systemie-windows).
+2. Przygotuj certyfikat TLS w formacie PEM dla adresu IPv4, przez który otwierasz panel, oraz jego klucz prywatny. Przeglądarka musi ufać wystawcy. Jeśli używasz własnego lokalnego CA, na urządzenia odbiorcze przenieś wyłącznie publiczny certyfikat CA. Klucz prywatny TLS trzymaj w katalogu dostępnym tylko dla użytkownika monitora. Python potrzebuje pliku klucza PEM bez hasła, aby uruchomić usługę automatycznie.
+3. Na monitorowanym komputerze utwórz plik `known_hosts` z publicznym kluczem lokalnej usługi SSH. Dla domyślnego portu 22 wiersz ma format `127.0.0.1 ssh-ed25519 KLUCZ_PUBLICZNY`. Dla innego portu użyj np. `[127.0.0.1]:2222 ssh-ed25519 KLUCZ_PUBLICZNY`. Klucz odczytaj z pliku publicznego serwera.
+
+   Ubuntu lub Debian, przy domyślnej lokalizacji klucza i porcie 22:
+
+   ```bash
+   awk '{print "127.0.0.1", $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub > known_hosts
+   ```
+
+   Windows, przy domyślnej lokalizacji klucza i porcie 22, w PowerShellu:
+
+   ```powershell
+   $sshHostKey = (Get-Content "$env:ProgramData\ssh\ssh_host_ed25519_key.pub").Split(' ')
+   "127.0.0.1 $($sshHostKey[0]) $($sshHostKey[1])" | Set-Content -Encoding ascii known_hosts
+   ```
+
+4. Dodaj do `konfiguracja.json` pole `ssh_terminal`. Ścieżki względne liczą się od katalogu konfiguracji.
+
+   ```json
+   {
+     "host_ip": "192.168.1.35",
+     "viewer_ips": ["192.168.1.71"],
+     "ssh_terminal": {
+       "certificate": "tls/panel.pem",
+       "private_key": "tls/panel-key.pem",
+       "known_hosts": "known_hosts",
+       "port": 22
+     }
+   }
+   ```
+
+5. Zrestartuj monitor i otwórz adres HTTPS, np. `https://192.168.1.35:8780/`. Panel od razu pokaże okno logowania do SSH. **Pomiń** otwiera sam podgląd, a **Sieć → Terminal SSH → Połącz** przywraca formularz. Na hosty mieszające HTTP i HTTPS wchodź bezpośrednio przez adres podany przez monitor.
+
+Odświeżenie strony w tej samej przeglądarce przywraca aktywną sesję i ostatnie wyjście terminala. **Rozłącz**, polecenie `exit`, restart monitora lub około pięciu minut bez kontaktu z przeglądarką kończą sesję. Logowanie używa konta SSH, np. hasła konta Windows, a nie kodu PIN Windows Hello. Konfiguracja pozostawia polecenia w granicach uprawnień tego konta. Hasło jest przekazywane lokalnemu serwerowi SSH przy logowaniu. Do wznowienia używana jest sesja przeglądarki.
+
 ## Gdy drugi komputer nie może się połączyć
 
 Sprawdź, czy oba urządzenia są w tej samej podsieci i czy adres jest aktualny. Najpierw otwórz adres panelu w przeglądarce na monitorowanym komputerze. Jeśli działa tylko tam, sprawdź Zaporę Windows oraz profil sieci. Na sieci gościnnej router może blokować komunikację między urządzeniami.
@@ -96,7 +136,7 @@ New-NetFirewallRule -DisplayName 'Stan PC LAN' -Direction Inbound -Action Allow 
 
 Przy ustawionej liście odbiorców możesz też zawęzić regułę zapory do ich adresów. Wstaw ich IPv4 w miejsce `LocalSubnet`. Regułę usuniesz poleceniem `Remove-NetFirewallRule -DisplayName 'Stan PC LAN'`.
 
-Panel używa HTTP, więc używaj go w zaufanej sieci domowej. Nie przekierowuj portu na routerze.
+Panel używa HTTP w konfiguracji domyślnej i HTTPS po włączeniu terminala SSH. Nie przekierowuj portu na routerze.
 
 ## Jak odczytywać dane
 

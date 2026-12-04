@@ -22,3 +22,11 @@ pcb-texture.png
 apu-board.png
 desktop-gpu.png
 pcie-links.js
+ssh_terminal.py
+terminal.js
+terminal.css
+vendor/xterm/xterm.js
+vendor/xterm/xterm.css
+vendor/xterm/addon-fit.js
+vendor/xterm/LICENSE-xterm
+vendor/xterm/LICENSE-addon-fit

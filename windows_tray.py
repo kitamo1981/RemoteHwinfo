@@ -51,11 +51,11 @@ def startup_networks(args):
     attempts = 10 if args.start_hidden else 1
     for attempt in range(attempts):
         try:
-            address, viewers, networks = monitor.configured_networks(args)
+            address, viewers, networks, terminal = monitor.configured_networks(args)
             choices = {str(ip): ip for ip in networks if not ip.is_loopback}
             if address is None and not choices:
                 raise ValueError("Nie znaleziono aktywnego adresu IPv4 w sieci lokalnej.")
-            return address, viewers, networks, choices
+            return address, viewers, networks, terminal, choices
         except (OSError, ValueError):
             if attempt == attempts - 1:
                 raise
@@ -70,7 +70,7 @@ def main():
     root.title("Stan PC")
     root.withdraw()
     try:
-        address, viewers, networks, choices = startup_networks(args)
+        address, viewers, networks, terminal, choices = startup_networks(args)
     except (OSError, ValueError) as error:
         messagebox.showerror("Stan PC", str(error), parent=root)
         root.destroy()
@@ -221,14 +221,14 @@ def main():
     def start(ip):
         nonlocal server, url, autostart_bind
         try:
-            server = monitor.create_server(ip, viewers, networks)
+            server = monitor.create_server(ip, viewers, networks, terminal)
         except (OSError, ValueError) as error:
             restore()
             messagebox.showerror("Stan PC", str(error), parent=root)
             return
         server.monitor.start()
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .2}, daemon=True).start()
-        url = f"http://{ip}:{monitor.PORT}/"
+        url = f"{server.scheme}://{ip}:{monitor.PORT}/"
         status.set(url)
         address_list.grid_remove()
         start_button.pack_forget()
