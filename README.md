@@ -68,7 +68,7 @@ For an Ubuntu or Debian host with OpenSSH, run the terminal installer from the W
 .\Konfiguruj-Terminal-SSH.cmd -Address 192.168.1.35
 ```
 
-The installer asks for the SSH username, installs mkcert through WinGet if needed, and creates a certificate trusted on the Windows PC. It uses SSH to install or update RemoteHwinfo under `~/RemoteHwinfo`, copy the certificate and key, and start `stan-pc.service`. It opens the dashboard after verifying HTTPS and the terminal. For an existing checkout in a different directory, pass `-RemoteDirectory` with its path on Ubuntu.
+The installer asks for the SSH username, uses WinGet or a verified portable copy of mkcert when needed, and creates a certificate trusted on the Windows PC. It uses SSH to install or update RemoteHwinfo under `~/RemoteHwinfo`, copy the certificate and key, and start `stan-pc.service`. It opens the dashboard after verifying HTTPS and the terminal. For an existing checkout in a different directory, pass `-RemoteDirectory` with its path on Ubuntu.
 
 The HTTPS dashboard asks for the host's SSH credentials. Use **Pomiń** (Skip) to view metrics and **Sieć → Terminal SSH → Połącz** (Network → Terminal SSH → Connect) to open the form again. Reloading the page resumes an active session in the same browser.
 

@@ -35,15 +35,45 @@ function Find-Mkcert {
     }
 }
 
+function Get-PortableMkcert([string]$Directory) {
+    $platform = $env:PROCESSOR_ARCHITEW6432
+    if (!$platform) { $platform = $env:PROCESSOR_ARCHITECTURE }
+    # The SHA-256 values match the WinGet manifest for FiloSottile.mkcert 1.4.4.
+    switch ($platform) {
+        'AMD64' {
+            $architecture = 'amd64'
+            $expected = 'D2660B50A9ED59EADA480750561C96ABC2ED4C9A38C6A24D93E30E0977631398'
+        }
+        'ARM64' {
+            $architecture = 'arm64'
+            $expected = '793747256C562622D40127C8080DF26ADD2FB44C50906CE9DB63B42A5280582E'
+        }
+        default { throw "Brak przenosnego mkcert dla architektury '$platform'." }
+    }
+    $path = Join-Path $Directory 'mkcert.exe'
+    $url = "https://github.com/FiloSottile/mkcert/releases/download/v1.4.4/mkcert-v1.4.4-windows-$architecture.exe"
+    Write-Host 'Pobieram przenosne mkcert z oficjalnego wydania.'
+    & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 --output $path $url
+    if ($LASTEXITCODE -ne 0) { throw 'Nie udalo sie pobrac przenosnego mkcert.' }
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expected) {
+        throw 'Suma SHA-256 pobranego mkcert nie zgadza sie z manifestem.'
+    }
+    return $path
+}
+
 $mkcert = Find-Mkcert
 if (!$mkcert) {
-    if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-        throw 'Zainstaluj mkcert lub WinGet (App Installer) i uruchom skrypt ponownie.'
+    $elevated = $false
+    if ($env:OS -eq 'Windows_NT') {
+        $principal = [Security.Principal.WindowsPrincipal]::new(
+            [Security.Principal.WindowsIdentity]::GetCurrent()
+        )
+        $elevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     }
-    & winget.exe install --id FiloSottile.mkcert --exact --source winget
-    if ($LASTEXITCODE -ne 0) { throw 'WinGet nie zainstalowal mkcert.' }
-    $mkcert = Find-Mkcert
-    if (!$mkcert) { throw 'Otworz nowy PowerShell i uruchom skrypt ponownie, aby odswiezyc PATH.' }
+    if (!$elevated -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+        & winget.exe install --id FiloSottile.mkcert --exact --source winget
+        if ($LASTEXITCODE -eq 0) { $mkcert = Find-Mkcert }
+    }
 }
 
 $token = [Guid]::NewGuid().ToString('N')
@@ -79,6 +109,8 @@ $script64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($bootstrap
 
 New-Item -ItemType Directory -Path $localStage | Out-Null
 try {
+    if (!$mkcert) { $mkcert = Get-PortableMkcert $localStage }
+
     Write-Host 'Przygotowuje certyfikat HTTPS zaufany na tym komputerze.'
     & $mkcert -install
     if ($LASTEXITCODE -ne 0) { throw 'Nie udalo sie zainstalowac lokalnego urzedu certyfikacji.' }
