@@ -51,7 +51,7 @@ if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
     $process = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList $arguments
     if ($process.ExitCode -ne 0) { throw 'Nie udalo sie przygotowac OpenSSH Server.' }
 }
-& $python -c 'import socket; socket.create_connection(("127.0.0.1", 22), 3).close()'
+& $python -c "import socket; socket.create_connection(('127.0.0.1', 22), 3).close()"
 if ($LASTEXITCODE -ne 0) { throw 'OpenSSH nie nasluchuje lokalnie na 127.0.0.1:22.' }
 & $python -X utf8 $helper
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
