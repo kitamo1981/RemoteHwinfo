@@ -1,0 +1,14 @@
+# Historia zmian · RemoteHwinfo
+
+## RemoteHwinfo-v2 (`v2.0.0`) — 2026-12-05
+
+### Nowe funkcje
+- **Rozszerzone sensory (`sensors.py`):** odczyt pamięci współdzielonej **HWiNFO64** (`Global\HWiNFO_SENS_SM2`), rozszerzone sensory WMI z **LibreHardwareMonitor** / **OpenHardwareMonitor** (temperatury, zegary MHz/GHz, pobór mocy W, wentylatory RPM, napięcia V), rozszerzone metryki `nvidia-smi`, odczyty Linux `hwmon` oraz nowa sekcja **Sensory** w panelu WWW.
+- **Szersze wykrywanie GPU/iGPU (`gpu_detect.py`):** uogólnione wykrywanie układów iGPU (Intel UHD/HD/Iris Xe/Arc, AMD Radeon 610M–890M/Vega/APU) oraz dedykowanych kart **AMD Radeon RX/Pro** i **Intel Arc** na Windowsie i Linuksie.
+- **Trwały worker telemetrii Windows (`windows_worker.py`):** jeden stały proces `powershell.exe` (`-EncodedCommand`) zastępujący uruchamianie nowego procesu co 4 sekundy.
+- **Historia serwerowa, alerty progowe i eksport (`history_alerts.py`):** bufor 1-godzinny po stronie serwera, przełącznik zakresu wykresów (`2 min` / `15 min` / `1 godz.`), eksport **CSV** i **JSON** (`/api/export`), konfigurowalne progi alertów w `konfiguracja.json` i w panelu WWW (`/api/alerts/config`).
+- **Rozbudowana tabela procesów i SMART dysków:** dodatkowe sortowalne kolumny **Zapis I/O**, **GPU** i **VRAM** w tabeli procesów oraz podgląd statusu **SMART** dysków (Windows `Get-PhysicalDisk` / `Get-StorageReliabilityCounter`, Linux `sysfs` / `smartctl`).
+- **Testy jednostkowe (`tests/test_extensions.py`):** zestaw testów dla parsera HWiNFO, wykrywania GPU, historii, alertów i SMART.
+
+### Poprawki
+- Naprawiono przekazywanie cudzysłowów do `python -c` w `instaluj-host-ssh.ps1` pod Windows PowerShell 5.1 (usuwa błąd `SyntaxError` przy sprawdzaniu nasłuchu OpenSSH na `127.0.0.1:22`).
