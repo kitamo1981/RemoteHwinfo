@@ -10,9 +10,11 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import disk_trace
 import gpu_detect
 import history_alerts
 import sensors
+import windows_etw
 import windows_worker
 
 
@@ -231,6 +233,28 @@ class HistoryAndAlertsTests(unittest.TestCase):
         self.assertIn("PhysicalDrive0", normalized)
         self.assertEqual(normalized["PhysicalDrive0"]["health"], "Healthy")
         self.assertEqual(normalized["PhysicalDrive0"]["temperature"], 37)
+
+    def test_windows_etw_event_parsers_and_per_disk_ranking(self):
+        # DiskIo_TypeGroup1 v3 (64-bit): DiskNumber=1, IrpFlags=0, TransferSize=65536,
+        # Reserved=0, ByteOffset=0, FileObject=0, Irp=0, HighResResponseTime=0, IssuingThreadId=777
+        raw64 = struct.pack("<IIIIqQQQI", 1, 0, 65536, 0, 4096, 0, 0, 120, 777)
+        parsed = windows_etw.parse_disk_io_event(raw64, version=3, flags=windows_etw.EVENT_HEADER_FLAG_64_BIT_HEADER, header_pid=0xFFFFFFFF)
+        self.assertEqual(parsed, (1, 65536, 777, None))
+
+        # Thread_TypeGroup1: ProcessId=4321, TThreadId=777
+        self.assertEqual(windows_etw.parse_thread_event(struct.pack("<II", 4321, 777)), (4321, 777))
+
+        tracer = disk_trace.DiskProcessTrace(ROOT)
+        tracer.windows = True
+        tracer.consume([
+            {"disk": "PhysicalDrive1", "pid": 4321, "start": 100, "name": "chrome.exe", "read": 1048576, "write": 524288},
+            {"disk": "PhysicalDrive2", "pid": 888, "start": 200, "name": "backup.exe", "read": 0, "write": 2097152},
+        ])
+        snap = tracer.snapshot(["PhysicalDrive1", "PhysicalDrive2"], now=1000.0)
+        self.assertTrue(snap["active"])
+        self.assertEqual(snap["drives"]["PhysicalDrive1"]["session"]["read"][0]["name"], "chrome.exe")
+        self.assertEqual(snap["drives"]["PhysicalDrive1"]["session"]["write"][0]["value"], 524288)
+        self.assertEqual(snap["drives"]["PhysicalDrive2"]["session"]["write"][0]["name"], "backup.exe")
 
 
 if __name__ == "__main__":

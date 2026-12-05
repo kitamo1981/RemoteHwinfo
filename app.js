@@ -281,9 +281,15 @@ function renderDiskProcessRankings() {
   if (!diskProcessDetails.open || !diskProcessRankings) return;
   const { drives, physical, overall } = diskProcessRankings;
   const container = byId("disk-process-cards");
-  write("disk-trace-note", physical?.active
-    ? "Operacje przypisane przez system do dysku. Buforowany zapis może pojawić się pod nazwą procesu systemowego."
-    : "Brak aktywnego pomiaru dla poszczególnych dysków. Dostępny jest osobny ranking łączny.");
+  let traceNote = "Brak aktywnego pomiaru dla poszczególnych dysków. Dostępny jest osobny ranking łączny.";
+  if (physical?.active) {
+    traceNote = "Operacje przypisane przez system do dysku. Buforowany zapis może pojawić się pod nazwą procesu systemowego.";
+  } else if (physical?.reason === "needs_admin") {
+    traceNote = "Pomiar dla poszczególnych dysków wymaga uprawnień administratora — uruchom Stan PC przez Uruchom-Admin.cmd (lub Uruchom.cmd jako administrator). Poniżej dostępny jest ranking łączny.";
+  } else if (physical?.reason === "missing_bpftrace") {
+    traceNote = "Pomiar dla poszczególnych dysków na Linuksie wymaga pakietu bpftrace i uruchomienia z sudo. Poniżej dostępny jest ranking łączny.";
+  }
+  write("disk-trace-note", traceNote);
   const current = new Set(drives.map(drive => drive.name));
   for (const [name, card] of diskProcessCards) {
     if (!current.has(name)) {

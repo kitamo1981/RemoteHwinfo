@@ -8,6 +8,7 @@ import subprocess
 import threading
 
 from process_disk_io import ProcessDiskIO
+from windows_etw import WindowsDiskETW
 
 
 LINUX_TRACE = r'''
@@ -64,18 +65,35 @@ class DiskProcessTrace:
         self.pending = {}
         self.history = {}
         self.process = None
+        self.etw = None
         self.status = "unavailable"
+        self.reason = None
         self.windows = os.name == "nt"
+
+    def _set_status(self, status, reason=None):
+        with self.lock:
+            self.status = status
+            self.reason = reason
 
     def run(self):
         if self.windows:
             executable = self.root / "disk-trace" / "out" / "DiskTrace.exe"
-            command = [str(executable)] if executable.is_file() else None
+            if executable.is_file():
+                command = [str(executable)]
+            else:
+                self.etw = WindowsDiskETW(self.consume, self._set_status)
+                atexit.register(self.stop)
+                try:
+                    self.etw.run()
+                finally:
+                    self.etw = None
+                return
         else:
             executable = shutil.which("bpftrace")
-            command = [executable, "-q", "-B", "line", "-f", "json", "-e", LINUX_TRACE] if executable else None
-        if not command:
-            return
+            if not executable:
+                self._set_status("unavailable", "missing_bpftrace")
+                return
+            command = [executable, "-q", "-B", "line", "-f", "json", "-e", LINUX_TRACE]
 
         try:
             with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -92,9 +110,16 @@ class DiskProcessTrace:
             pass
         finally:
             self.process = None
-            self.status = "unavailable"
+            with self.lock:
+                was_active = self.status == "active"
+                self.status = "unavailable"
+                if not was_active and self.reason is None:
+                    self.reason = "needs_admin"
 
     def stop(self):
+        etw = self.etw
+        if etw is not None:
+            etw.stop()
         process = self.process
         if process is not None and process.poll() is None:
             try:
@@ -147,6 +172,7 @@ class DiskProcessTrace:
         with self.lock:
             pending, self.pending = self.pending, {}
             status = self.status
+            reason = self.reason
         changes = {}
         if pending:
             inventory = {name: name for name in names} if self.windows else linux_devices(names)
@@ -163,4 +189,4 @@ class DiskProcessTrace:
                 history = self.history.setdefault(disk, ProcessDiskIO())
                 history.update(now, changes.get(disk, {}))
                 rankings[disk] = history.rankings()
-        return dict(active=status == "active", drives=rankings)
+        return dict(active=status == "active", reason=reason, drives=rankings)

@@ -544,6 +544,7 @@ class Monitor:
             threading.Thread(target=self.collect_gpu_processes, daemon=True).start()
 
     def close(self):
+        self.disk_process_trace.stop()
         if self.windows_worker is not None:
             self.windows_worker.close()
 

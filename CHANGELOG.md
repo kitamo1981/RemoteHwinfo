@@ -8,7 +8,8 @@
 - **Trwały worker telemetrii Windows (`windows_worker.py`):** jeden stały proces `powershell.exe` (`-EncodedCommand`) zastępujący uruchamianie nowego procesu co 4 sekundy.
 - **Historia serwerowa, alerty progowe i eksport (`history_alerts.py`):** bufor 1-godzinny po stronie serwera, przełącznik zakresu wykresów (`2 min` / `15 min` / `1 godz.`), eksport **CSV** i **JSON** (`/api/export`), konfigurowalne progi alertów w `konfiguracja.json` i w panelu WWW (`/api/alerts/config`).
 - **Rozbudowana tabela procesów i SMART dysków:** dodatkowe sortowalne kolumny **Zapis I/O**, **GPU** i **VRAM** w tabeli procesów oraz podgląd statusu **SMART** dysków (Windows `Get-PhysicalDisk` / `Get-StorageReliabilityCounter`, Linux `sysfs` / `smartctl`).
-- **Testy jednostkowe (`tests/test_extensions.py`):** zestaw testów dla parsera HWiNFO, wykrywania GPU, historii, alertów i SMART.
+- **Wbudowany tracer I/O dysków dla Windows (`windows_etw.py` + `Uruchom-Admin.cmd`):** natywny odczyt zdarzeń jądra ETW (`DiskIo`) bezpośrednio w Pythonie bez konieczności instalowania .NET 8 SDK i budowania `DiskTrace.exe` — zapewnia rankingi Top 5 odczytu/zapisu dla każdego fizycznego SSD/HDD osobno (wymaga uruchomienia jako administrator przez `Uruchom-Admin.cmd`).
+- **Testy jednostkowe (`tests/test_extensions.py`):** zestaw testów dla parsera HWiNFO, wykrywania GPU, historii, alertów, ETW i SMART.
 
 ### Poprawki
 - Naprawiono przekazywanie cudzysłowów do `python -c` w `instaluj-host-ssh.ps1` pod Windows PowerShell 5.1 (usuwa błąd `SyntaxError` przy sprawdzaniu nasłuchu OpenSSH na `127.0.0.1:22`).
