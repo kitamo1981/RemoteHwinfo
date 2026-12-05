@@ -1,5 +1,12 @@
 # Historia zmian · RemoteHwinfo
 
+## RemoteHwinfo-v2.0.1 (`v2.0.1`) — 2026-12-06
+
+### Nowe funkcje i poprawki
+- **Wbudowany tracer I/O dysków dla Windows (`windows_etw.py` + `Uruchom-Admin.cmd`):** natywny odczyt zdarzeń jądra ETW (`DiskIo`) bezpośrednio w Pythonie bez konieczności instalowania .NET 8 SDK i budowania `DiskTrace.exe` — zapewnia rankingi Top 5 odczytu/zapisu dla każdego fizycznego SSD/HDD osobno po uruchomieniu przez `Uruchom-Admin.cmd`.
+- Wyraźniejsze komunikaty diagnostyczne w sekcji rankingów dyskowych (informacja o wymaganych uprawnieniach administratora / `bpftrace`).
+- Zaktualizowany opis funkcji i uruchamiania w `README.md`.
+
 ## RemoteHwinfo-v2 (`v2.0.0`) — 2026-12-05
 
 ### Nowe funkcje

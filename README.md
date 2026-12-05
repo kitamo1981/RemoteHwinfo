@@ -4,11 +4,14 @@ Stan PC monitors computer performance over your local network. Run it on the com
 
 ## What the dashboard shows
 
-- CPU usage by core and thread, RAM usage, and temperatures when the system exposes those readings.
-- GPU and VRAM usage on supported NVIDIA cards, plus a combined **CPU + iGPU** view on supported processors. Animated PCB traces show activity across the GPU, memory, and drives.
-- Current read and write rates per physical drive, totals since Stan PC started, and an estimated hourly write rate. With disk event tracing enabled, each drive also shows separate Top 5 process rankings for reads and writes, both for the current session and for the last 60 minutes.
-- Network download and upload rates and a process list. GPU and VRAM process rankings depend on the operating system and driver.
+- CPU usage by core and thread, RAM usage, clocks, power draw, fan speeds, voltages, and temperatures from **HWiNFO64 Shared Memory**, **LibreHardwareMonitor / OpenHardwareMonitor**, or Linux `hwmon`.
+- GPU and VRAM usage on NVIDIA, AMD Radeon, and Intel Arc cards, plus a combined **CPU + iGPU** view on supported Intel and AMD processors. Animated PCB traces show activity across the GPU, memory, and drives.
+- Current read and write rates per physical drive, totals since Stan PC started, an estimated hourly write rate, and **SMART** disk health/temperature/wear readings. With built-in Windows ETW tracing (run `Uruchom-Admin.cmd`) or Linux `bpftrace`, each drive also shows separate Top 5 process rankings for reads and writes, both for the current session and for the last 60 minutes.
+- Server-side metric history (`2 min` / `15 min` / `1 h`), configurable threshold alerts, and **CSV / JSON** telemetry export.
+- Network download and upload rates and a sortable process list (CPU, RAM, Disk Write I/O, GPU, VRAM).
 - The SSH terminal under **Sieć** (Network) enables itself when a TLS certificate and the local SSH host key are available. Click **Połącz** (Connect) to enter the monitored computer's SSH credentials. The terminal keeps the session alive across page reloads. See [Set up the SSH terminal](#set-up-the-ssh-terminal).
+
+See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ## Screenshots
 
@@ -33,6 +36,8 @@ cd RemoteHwinfo
 .\Instaluj.cmd
 .\Uruchom.cmd
 ```
+
+To enable per-physical-drive process Read/Write rankings (built-in Windows ETW) and full SMART reliability counters, start Stan PC with administrator privileges using `.\Uruchom-Admin.cmd`.
 
 The installer sets up Python and prepares OpenSSH and HTTPS on the monitored PC. Approve the Windows administrator prompt for this step. Once running, Stan PC appears in the system tray. If prompted, select the network interface. To start the app automatically when you sign in to Windows, open it from the tray menu and enable **Uruchom ze startem systemu** (Start with Windows).
 
