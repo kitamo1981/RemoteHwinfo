@@ -285,7 +285,7 @@ function renderDiskProcessRankings() {
   if (physical?.active) {
     traceNote = "Operacje przypisane przez system do dysku. Buforowany zapis może pojawić się pod nazwą procesu systemowego.";
   } else if (physical?.reason === "needs_admin") {
-    traceNote = "Pomiar dla poszczególnych dysków wymaga uprawnień administratora — uruchom Stan PC przez Uruchom-Admin.cmd (lub Uruchom.cmd jako administrator). Poniżej dostępny jest ranking łączny.";
+    traceNote = "Pomiar dla poszczególnych dysków wymaga uprawnień administratora — uruchom raz Instaluj.cmd (rejestruje automatyczny start bez UAC) albo użyj Uruchom-Admin.cmd. Poniżej dostępny jest ranking łączny.";
   } else if (physical?.reason === "missing_bpftrace") {
     traceNote = "Pomiar dla poszczególnych dysków na Linuksie wymaga pakietu bpftrace i uruchomienia z sudo. Poniżej dostępny jest ranking łączny.";
   }

@@ -1,5 +1,14 @@
 # Historia zmian · RemoteHwinfo
 
+## RemoteHwinfo-v2.0.2 (`v2.0.2`) — 2026-12-06
+
+### Nowe funkcje
+- **Automatyczne uruchamianie jako administrator bez okna UAC (`zadanie-admin.ps1`):**
+  - `Instaluj.cmd` rejestruje jednorazowo zadanie w Harmonogramie Zadań Windows (`Stan PC`, `RunLevel: Highest`, `Interactive`) z uprawnieniem uruchomienia dla bieżącego użytkownika.
+  - Zwykłe kliknięcie `Uruchom.cmd` automatycznie uruchamia Stan PC przez Harmonogram Zadań z pełnymi uprawnieniami administratora (ETW per SSD + pełny SMART) bez każdorazowego potwierdzania UAC.
+  - Opcja **Uruchom ze startem systemu** w zasobniku (`windows_tray.py`) rejestruje zadanie `Stan PC Autostart` (również z najwyższymi uprawnieniami bez UAC).
+  - Usunięcie zadań w dowolnym momencie: `powershell -ExecutionPolicy Bypass -File .\zadanie-admin.ps1 -Uninstall`.
+
 ## RemoteHwinfo-v2.0.1 (`v2.0.1`) — 2026-12-06
 
 ### Nowe funkcje i poprawki

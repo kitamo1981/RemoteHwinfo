@@ -1,4 +1,4 @@
-param([switch]$Provision)
+param([switch]$Provision, [string]$TargetUser, [string]$TargetSid)
 
 $ErrorActionPreference = 'Stop'
 if ($Provision) {
@@ -30,6 +30,15 @@ if ($Provision) {
         }
         New-NetFirewallRule @rule | Out-Null
     }
+    $taskScript = Join-Path $PSScriptRoot 'zadanie-admin.ps1'
+    if (Test-Path -LiteralPath $taskScript -PathType Leaf) {
+        try {
+            $taskParams = @{ Install = $true; Provision = $true }
+            if ($TargetUser) { $taskParams['TargetUser'] = $TargetUser }
+            if ($TargetSid) { $taskParams['TargetSid'] = $TargetSid }
+            & $taskScript @taskParams
+        } catch {}
+    }
     return
 }
 
@@ -39,14 +48,15 @@ $helper = Join-Path $PSScriptRoot 'terminal_tls.py'
 if ($LASTEXITCODE -eq 2) { return }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$principal = [Security.Principal.WindowsPrincipal]::new(
-    [Security.Principal.WindowsIdentity]::GetCurrent()
-)
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    & $PSCommandPath -Provision
+    & $PSCommandPath -Provision -TargetUser $identity.Name -TargetSid $identity.User.Value
 } else {
     $path = $PSCommandPath.Replace("'", "''")
-    $command = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& '$path' -Provision"))
+    $u = $identity.Name.Replace("'", "''")
+    $s = $identity.User.Value.Replace("'", "''")
+    $command = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& '$path' -Provision -TargetUser '$u' -TargetSid '$s'"))
     $arguments = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $command"
     $process = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList $arguments
     if ($process.ExitCode -ne 0) { throw 'Nie udalo sie przygotowac OpenSSH Server.' }

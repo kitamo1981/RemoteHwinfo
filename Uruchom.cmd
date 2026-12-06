@@ -11,6 +11,12 @@ if /i "%~1"=="--install" exit /b 0
 
 if /i "%~1"=="--help" goto :console
 if /i "%~1"=="-h" goto :console
+if "%~1"=="" (
+    if exist "%~dp0zadanie-admin.ps1" (
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0zadanie-admin.ps1" -Run >nul 2>&1
+        if not errorlevel 1 exit /b 0
+    )
+)
 start "" ".venv\Scripts\pythonw.exe" -X utf8 windows_tray.py %*
 if errorlevel 1 goto :fail
 exit /b 0

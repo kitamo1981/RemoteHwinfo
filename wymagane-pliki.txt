@@ -38,3 +38,4 @@ vendor/xterm/LICENSE-addon-fit
 terminal_tls.py
 instaluj-host-ssh.sh
 instaluj-host-ssh.ps1
+zadanie-admin.ps1

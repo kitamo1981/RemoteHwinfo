@@ -39,7 +39,7 @@ cd RemoteHwinfo
 
 To enable per-physical-drive process Read/Write rankings (built-in Windows ETW) and full SMART reliability counters, start Stan PC with administrator privileges using `.\Uruchom-Admin.cmd`.
 
-The installer sets up Python and prepares OpenSSH and HTTPS on the monitored PC. Approve the Windows administrator prompt for this step. Once running, Stan PC appears in the system tray. If prompted, select the network interface. To start the app automatically when you sign in to Windows, open it from the tray menu and enable **Uruchom ze startem systemu** (Start with Windows).
+The installer sets up Python, prepares OpenSSH and HTTPS, and registers a Windows Task Scheduler task (`Stan PC`, `RunLevel: Highest`) so `.\Uruchom.cmd` and the tray **Uruchom ze startem systemu** autostart launch automatically with administrator privileges (enabling built-in Windows ETW per-drive process rankings and full SMART counters) **without repeated UAC prompts**. Approve the one-time administrator prompt during `.\Instaluj.cmd`. To remove the scheduled tasks later, run `powershell -ExecutionPolicy Bypass -File .\zadanie-admin.ps1 -Uninstall`.
 
 ## Install on Ubuntu or Debian
 

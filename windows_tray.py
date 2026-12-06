@@ -1,5 +1,8 @@
 """Desktop controls for the Stan PC monitor on Windows."""
+import ctypes
 from functools import partial
+import os
+from pathlib import Path
 import queue
 import subprocess
 import threading
@@ -18,9 +21,52 @@ import windows_update
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "Stan PC"
+AUTOSTART_TASK = "Stan PC Autostart"
+
+
+def is_admin():
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
+def _task_script():
+    return monitor.ROOT / "zadanie-admin.ps1"
+
+
+def _powershell_path():
+    return str(
+        Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
+
+
+def _autostart_task_exists():
+    try:
+        result = subprocess.run(
+            ["schtasks.exe", "/Query", "/TN", AUTOSTART_TASK],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=5,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _delete_registry_autostart():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, RUN_NAME)
+    except FileNotFoundError:
+        pass
 
 
 def autostart_enabled():
+    if _autostart_task_exists():
+        return True
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             winreg.QueryValueEx(key, RUN_NAME)
@@ -30,15 +76,34 @@ def autostart_enabled():
 
 
 def set_autostart(enabled, config, bind):
+    script = _task_script()
     if not enabled:
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, RUN_NAME)
-        except FileNotFoundError:
-            pass
+        _delete_registry_autostart()
+        if _autostart_task_exists() and script.is_file():
+            subprocess.run(
+                [_powershell_path(), "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(script), "-RemoveAutostart"],
+                check=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
         return
 
     custom_config = config if config.resolve() != monitor.CONFIG else None
+    if is_admin() and script.is_file():
+        args = [_powershell_path(), "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(script), "-SetAutostart"]
+        if custom_config is not None:
+            args += ["-ConfigPath", str(custom_config.resolve())]
+        if bind is not None:
+            args += ["-BindAddress", str(bind)]
+        subprocess.run(
+            args,
+            check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        _delete_registry_autostart()
+        return
+
     command = windows_update.launch_command(custom_config, bind, hidden=True)
     value = subprocess.list2cmdline(command)
     if len(value.encode("utf-16-le")) // 2 > 260:
