@@ -295,7 +295,7 @@ class FleetTests(unittest.TestCase):
                 "pcie_rx": 120_000_000,
                 "pcie_tx": 24_000_000,
             }],
-            "igpu": None,
+            "igpu": {"name": "Radeon 780M", "usage": 18, "temperature": 54, "shared_bytes": 1_073_741_824},
             "drives": [{
                 "name": "PhysicalDrive0",
                 "model": "NVMe 1TB",
@@ -317,6 +317,8 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(summary["cpu"]["percent"], 68.4)
         self.assertEqual(summary["cpu"]["power_w"], 92.1)
         self.assertEqual(len(summary["cpu"]["cores"]), 8)
+        self.assertEqual(summary["igpu"]["model"], "Radeon 780M")
+        self.assertEqual(summary["igpu"]["temperature"], 54.0)
         self.assertEqual(summary["gpu"]["usage"], 84.0)
         self.assertAlmostEqual(summary["gpu"]["vram_percent"], 70.0, delta=0.2)
         self.assertEqual(summary["ssd"]["max_temp"], 44.0)

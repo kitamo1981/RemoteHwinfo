@@ -162,6 +162,9 @@
       });
       svg.append(group);
       return {
+        setVisible(visible) {
+          group.style.display = visible ? "" : "none";
+        },
         update(intensity) {
           const pct = clamp(intensity);
           const norm = pct / 100;
@@ -204,17 +207,34 @@
       "M 0 138 H 28 L 70 64 H 100",
     ], `url(#g-gr-${safe})`, false);
 
-    // Subtle via dots at trace junctions
+    // Subtle via dots at trace junctions (split dGPU vias so they hide cleanly on iGPU-only PCs)
     const viaGroup = svgEl("g");
     for (const [cx, cy, color] of [
       [3, 28, "#c58eff"], [3, 56, "#c58eff"], [97, 28, "#70c4ff"], [97, 52, "#70c4ff"],
-      [3, 122, "#70efd5"], [3, 138, "#70efd5"], [97, 122, "#ffc97a"], [97, 134, "#ffc97a"],
+      [97, 122, "#ffc97a"], [97, 134, "#ffc97a"],
     ]) {
       viaGroup.append(svgEl("circle", { cx, cy, r: 2.2, fill: color, opacity: "0.75" }));
     }
-    svg.append(viaGroup);
+    const gpuViaGroup = svgEl("g");
+    for (const [cx, cy, color] of [
+      [3, 122, "#70efd5"], [3, 138, "#70efd5"],
+    ]) {
+      gpuViaGroup.append(svgEl("circle", { cx, cy, r: 2.2, fill: color, opacity: "0.75" }));
+    }
+    svg.append(viaGroup, gpuViaGroup);
 
-    return { svg, cpuRam, cpuGpu, cpuSsd, gpuRam };
+    return {
+      svg,
+      cpuRam,
+      cpuGpu,
+      cpuSsd,
+      gpuRam,
+      setHasDgpu(hasDgpu) {
+        cpuGpu.setVisible(hasDgpu);
+        gpuRam.setVisible(hasDgpu);
+        gpuViaGroup.style.display = hasDgpu ? "" : "none";
+      },
+    };
   }
 
   function createPcCard(node) {
@@ -260,31 +280,67 @@
     // Motherboard PCB stage
     const board = el("div", "fleet-board");
 
-    // --- 1. CPU BAY ---
+    // --- 1. CPU (+ iGPU) BAY ---
     const cpuBay = el("section", "fleet-bay bay-cpu");
+    const cpuHead = el("div", "fleet-bay-head");
+    const cpuTitle = el("div", "fleet-bay-title");
+    const cpuLabel = el("span", "fleet-bay-label", "CPU");
+    const cpuNameEl = el("span", "fleet-bay-name");
+    cpuTitle.append(cpuLabel, cpuNameEl);
+    const cpuVals = el("div", "fleet-bay-vals");
+    const cpuValWrap = el("span", "fleet-bay-val");
+    const cpuTag = el("span", "fleet-val-tag", "CPU");
+    cpuTag.hidden = true;
+    const cpuVal = document.createElement("span");
+    cpuVal.textContent = "—";
+    cpuValWrap.append(cpuTag, cpuVal);
+    const igpuValWrap = el("span", "fleet-bay-val igpu-val");
+    igpuValWrap.hidden = true;
+    const igpuTag = el("span", "fleet-val-tag", "iGPU");
+    const igpuVal = document.createElement("span");
+    igpuVal.textContent = "—";
+    igpuValWrap.append(igpuTag, igpuVal);
+    cpuVals.append(cpuValWrap, igpuValWrap);
+    cpuHead.append(cpuTitle, cpuVals);
+
+    const cpuStage = el("div", "mini-stage");
     const miniCpu = el("div", "mini-hw mini-cpu");
     const cpuCavity = el("div", "mini-cpu-cavity");
+    const cpuHalf = el("div", "mini-die-half cpu-half");
     const cpuCoresGrid = el("div", "mini-cpu-cores");
+    const cpuSparks = createSparkLayer("cpu-sparks");
+    cpuHalf.append(cpuCoresGrid, cpuSparks.el);
+
+    const igpuHalf = el("div", "mini-die-half igpu-half");
+    igpuHalf.hidden = true;
     const igpuCoresGrid = el("div", "mini-igpu-cores");
-    igpuCoresGrid.hidden = true;
-    const igpuTiles = Array.from({ length: 6 }, () => {
+    const igpuTiles = Array.from({ length: 8 }, () => {
       const tile = el("span", "mini-igpu-core");
       igpuCoresGrid.append(tile);
       return tile;
     });
-    const cpuSparks = createSparkLayer("cpu-sparks");
-    cpuCavity.append(cpuCoresGrid, igpuCoresGrid, cpuSparks.el);
-    miniCpu.append(cpuCavity);
+    const igpuSparks = createSparkLayer("igpu-sparks");
+    igpuHalf.append(igpuCoresGrid, igpuSparks.el);
 
-    const cpuInfo = el("div", "fleet-bay-info");
-    const cpuLabel = el("span", "fleet-bay-label", "CPU");
-    const cpuVal = el("strong", "fleet-bay-val", "—");
+    cpuCavity.append(cpuHalf, igpuHalf);
+    miniCpu.append(cpuCavity);
+    cpuStage.append(miniCpu);
+
+    const cpuFoot = el("div", "fleet-bay-foot");
     const cpuSub = el("span", "fleet-bay-sub", "—");
-    cpuInfo.append(cpuLabel, cpuVal, cpuSub);
-    cpuBay.append(miniCpu, cpuInfo);
+    const igpuSub = el("span", "fleet-bay-sub igpu-sub");
+    igpuSub.hidden = true;
+    cpuFoot.append(cpuSub, igpuSub);
+    cpuBay.append(cpuHead, cpuStage, cpuFoot);
 
     // --- 2. RAM BAY ---
     const ramBay = el("section", "fleet-bay bay-ram");
+    const ramHead = el("div", "fleet-bay-head");
+    const ramLabel = el("span", "fleet-bay-label", "RAM");
+    const ramVal = el("strong", "fleet-bay-val", "—");
+    ramHead.append(ramLabel, ramVal);
+
+    const ramStage = el("div", "mini-stage");
     const miniRam = el("div", "mini-hw mini-ram");
     const buildRamStick = cls => {
       const stick = el("div", `mini-ram-stick ${cls}`);
@@ -308,15 +364,23 @@
       return { cells, stream, particles };
     };
     const ramSticks = [buildRamStick("first"), buildRamStick("second")];
-    const ramInfo = el("div", "fleet-bay-info");
-    const ramLabel = el("span", "fleet-bay-label", "RAM");
-    const ramVal = el("strong", "fleet-bay-val", "—");
+    ramStage.append(miniRam);
+    const ramFoot = el("div", "fleet-bay-foot");
     const ramSub = el("span", "fleet-bay-sub", "—");
-    ramInfo.append(ramLabel, ramVal, ramSub);
-    ramBay.append(miniRam, ramInfo);
+    ramFoot.append(ramSub);
+    ramBay.append(ramHead, ramStage, ramFoot);
 
-    // --- 3. GPU BAY ---
+    // --- 3. DEDICATED GPU BAY (full-width card artwork, hidden when PC has only iGPU) ---
     const gpuBay = el("section", "fleet-bay bay-gpu");
+    const gpuHead = el("div", "fleet-bay-head");
+    const gpuTitle = el("div", "fleet-bay-title");
+    const gpuLabel = el("span", "fleet-bay-label", "GPU");
+    const gpuNameEl = el("span", "fleet-bay-name");
+    gpuTitle.append(gpuLabel, gpuNameEl);
+    const gpuVal = el("strong", "fleet-bay-val", "—");
+    gpuHead.append(gpuTitle, gpuVal);
+
+    const gpuStage = el("div", "mini-stage");
     const miniGpu = el("div", "mini-hw mini-gpu");
     const gpuDie = el("div", "mini-gpu-die");
     const gpuSparks = createSparkLayer("gpu-sparks");
@@ -331,32 +395,36 @@
       miniGpu.append(chip);
       return { chip, fill };
     });
+    gpuStage.append(miniGpu);
 
-    const gpuInfo = el("div", "fleet-bay-info");
-    const gpuLabel = el("span", "fleet-bay-label", "GPU");
-    const gpuVal = el("strong", "fleet-bay-val", "—");
+    const gpuFoot = el("div", "fleet-bay-foot");
     const gpuSub = el("span", "fleet-bay-sub", "—");
-    gpuInfo.append(gpuLabel, gpuVal, gpuSub);
-    gpuBay.append(miniGpu, gpuInfo);
+    gpuFoot.append(gpuSub);
+    gpuBay.append(gpuHead, gpuStage, gpuFoot);
 
-    // --- 4. SSD BAY ---
+    // --- 4. SSD / NVMe BAY (full-width horizontal M.2 stick) ---
     const ssdBay = el("section", "fleet-bay bay-ssd");
+    const ssdHead = el("div", "fleet-bay-head");
+    const ssdLabel = el("span", "fleet-bay-label", "SSD · NVMe");
+    const ssdTemp = el("strong", "fleet-bay-val", "—");
+    ssdHead.append(ssdLabel, ssdTemp);
+
+    const ssdStage = el("div", "mini-stage");
     const miniSsd = el("div", "mini-hw mini-ssd");
     const ssdArt = svgEl("svg", {
       class: "mini-ssd-art",
-      viewBox: "0 0 410 1254",
-      preserveAspectRatio: "xMidYMid meet",
+      viewBox: "0 778 1254 410",
+      preserveAspectRatio: "xMidYMid slice",
       "aria-hidden": "true",
     });
     const ssdImg = svgEl("image", {
       href: "/storage-board.png",
       width: "1254",
       height: "1254",
-      transform: "translate(1188 0) rotate(90)",
     });
     ssdArt.append(ssdImg);
     const ssdNandGrid = el("div", "mini-ssd-nands");
-    const nandBlocks = Array.from({ length: 3 }, () => {
+    const nandBlocks = Array.from({ length: 4 }, () => {
       const block = el("span", "mini-nand");
       ssdNandGrid.append(block);
       return block;
@@ -367,22 +435,19 @@
       preserveAspectRatio: "none",
       "aria-hidden": "true",
     });
-    const ssdReadPath = svgEl("path", { d: "M 36 16 V 88", class: "read", pathLength: "100" });
-    const ssdWritePath = svgEl("path", { d: "M 64 16 V 88", class: "write", pathLength: "100" });
+    const ssdReadPath = svgEl("path", { d: "M 14 34 H 90", class: "read", pathLength: "100" });
+    const ssdWritePath = svgEl("path", { d: "M 14 66 H 90", class: "write", pathLength: "100" });
     ssdPulseSvg.append(ssdReadPath, ssdWritePath);
     miniSsd.append(ssdArt, ssdNandGrid, ssdPulseSvg);
+    ssdStage.append(miniSsd);
 
-    const ssdInfo = el("div", "fleet-bay-info");
-    const ssdLabel = el("span", "fleet-bay-label", "SSD");
+    const ssdFoot = el("div", "fleet-bay-foot");
     const ssdRate = el("span", "fleet-bay-ssd-rate", "R: — · W: —");
-    const ssdTempRow = el("div", "fleet-bay-ssd-temp");
-    const ssdTemp = el("strong", "", "—");
     const ssdMiniCanvas = el("canvas", "fleet-ssd-mini-chart");
     ssdMiniCanvas.width = 92;
-    ssdMiniCanvas.height = 18;
-    ssdTempRow.append(ssdTemp, ssdMiniCanvas);
-    ssdInfo.append(ssdLabel, ssdRate, ssdTempRow);
-    ssdBay.append(miniSsd, ssdInfo);
+    ssdMiniCanvas.height = 16;
+    ssdFoot.append(ssdRate, ssdMiniCanvas);
+    ssdBay.append(ssdHead, ssdStage, ssdFoot);
 
     // Central animated PCB Bus
     const bus = buildBusSvg(node.id);
@@ -496,31 +561,60 @@
         setText(offlineBanner, data.error || "Brak odpowiedzi serwera Stan PC.");
       }
 
-      // ---- 1. CPU UPDATE ----
+      // ---- 1. CPU (+ iGPU) UPDATE ----
+      const hasDgpu = Boolean(data.online && data.gpu);
+      const hasIgpu = Boolean(data.online && data.igpu);
       const cpuPct = data.online ? clamp(data.cpu?.percent) : 0;
-      const isApu = Boolean(data.online && data.igpu && !data.gpu);
-      miniCpu.classList.toggle("is-apu", isApu);
-      igpuCoresGrid.hidden = !isApu;
-      cpuCavity.style.setProperty("--die-glow", (cpuPct / 100).toFixed(2));
-      cpuBay.style.setProperty("--bay-glow", (cpuPct / 100).toFixed(2));
+      const igpuPct = hasIgpu ? clamp(data.igpu?.usage) : 0;
+
+      // Toggle 3-bay (iGPU-only, no discrete GPU bay) vs 4-bay (discrete GPU visible)
+      board.classList.toggle("no-dgpu", data.online && !hasDgpu);
+      bus.setHasDgpu(!data.online || hasDgpu);
+
+      // Whenever PC has iGPU (either dual iGPU+dGPU or iGPU-only), split the CPU die in half: CPU | iGPU
+      miniCpu.classList.toggle("is-apu", hasIgpu);
+      igpuHalf.hidden = !hasIgpu;
+      cpuTag.hidden = !hasIgpu;
+      igpuValWrap.hidden = !hasIgpu;
+      setText(cpuLabel, hasIgpu ? "CPU + iGPU" : "CPU");
+      if (hasIgpu && data.igpu?.model) {
+        setText(cpuNameEl, data.igpu.model.replace(/^AMD\s+/i, ""));
+        cpuNameEl.hidden = false;
+      } else {
+        cpuNameEl.hidden = true;
+      }
+
+      cpuCavity.style.setProperty("--die-glow", (Math.max(cpuPct, igpuPct * 0.7) / 100).toFixed(2));
+      cpuBay.style.setProperty("--bay-glow", (Math.max(cpuPct, igpuPct * 0.7) / 100).toFixed(2));
       const coreLoads = Array.isArray(data.cpu?.cores) && data.cpu.cores.length ? data.cpu.cores : null;
       ensureCpuTiles(coreLoads ? coreLoads.length : 8);
       cpuTileEls.forEach((tile, idx) => {
         const load = !data.online ? 0 : (coreLoads ? clamp(coreLoads[idx % coreLoads.length]) : cpuPct);
         tile.style.setProperty("--core-glow", (load / 100).toFixed(2));
       });
-      if (isApu) {
-        const igpuGlow = clamp(data.igpu?.usage) / 100;
-        igpuTiles.forEach(tile => tile.style.setProperty("--igpu-glow", igpuGlow.toFixed(2)));
-      }
       cpuSparks.update(cpuPct);
+
+      if (hasIgpu) {
+        const igpuGlow = Math.sqrt(igpuPct / 100);
+        igpuTiles.forEach(tile => tile.style.setProperty("--igpu-glow", igpuGlow.toFixed(2)));
+        igpuSparks.update(igpuPct);
+        setText(igpuVal, data.igpu?.usage != null ? fmt0.format(data.igpu.usage) + "%" : "—");
+        const igpuParts = [];
+        if (data.igpu?.temperature != null) igpuParts.push(fmt0.format(data.igpu.temperature) + "°C");
+        if ((data.igpu?.shared_bytes || 0) > 0) igpuParts.push(formatGiB(data.igpu.shared_bytes) + " GB");
+        igpuSub.hidden = igpuParts.length === 0;
+        if (igpuParts.length) setText(igpuSub, "iGPU: " + igpuParts.join(" · "));
+      } else {
+        igpuSparks.update(0);
+        igpuSub.hidden = true;
+      }
 
       setText(cpuVal, data.online && data.cpu?.percent != null ? fmt0.format(data.cpu.percent) + "%" : "—");
       const cpuParts = [];
       if (data.cpu?.temperature != null) cpuParts.push(fmt0.format(data.cpu.temperature) + "°C");
       if (data.cpu?.power_w != null) cpuParts.push(fmt0.format(data.cpu.power_w) + " W");
       else if (data.cpu?.clock_mhz != null) cpuParts.push(fmt1.format(data.cpu.clock_mhz / 1000) + " GHz");
-      setText(cpuSub, data.online ? (cpuParts.join(" · ") || "Aktywny") : "Offline");
+      setText(cpuSub, data.online ? ((hasIgpu ? "CPU: " : "") + (cpuParts.join(" · ") || "Aktywny")) : "Offline");
 
       // ---- 2. RAM UPDATE ----
       const ramPct = data.online ? clamp(data.ram?.percent) : 0;
@@ -549,40 +643,29 @@
           : (data.online ? "—" : "Offline"),
       );
 
-      // ---- 3. GPU / iGPU UPDATE ----
-      const hasDgpu = Boolean(data.online && data.gpu);
-      const hasIgpu = Boolean(data.online && !data.gpu && data.igpu);
-      const gpuUsage = hasDgpu
-        ? clamp(data.gpu.usage)
-        : (hasIgpu ? clamp(data.igpu.usage) : 0);
+      // ---- 3. DEDICATED GPU UPDATE (external card only; module hidden on iGPU-only PCs) ----
+      const gpuUsage = hasDgpu ? clamp(data.gpu.usage) : 0;
       let vramPct = 0;
-      let gpuSubText = "Brak GPU";
+      let gpuSubText = data.online ? "—" : "Offline";
       if (hasDgpu) {
         setText(gpuLabel, "GPU");
+        const shortGpu = (data.gpu.name || "")
+          .replace(/^NVIDIA GeForce\s+/i, "")
+          .replace(/^AMD Radeon\s+/i, "Radeon ");
+        setText(gpuNameEl, shortGpu);
+        gpuNameEl.hidden = !shortGpu;
         vramPct = data.gpu.vram_percent != null
           ? clamp(data.gpu.vram_percent)
           : (data.gpu.total_mb > 0 ? clamp((data.gpu.used_mb / data.gpu.total_mb) * 100) : 0);
         const parts = [];
         if (data.gpu.total_mb > 0) {
-          parts.push(`${fmt1.format((data.gpu.used_mb || 0) / 1024)} / ${fmt0.format(data.gpu.total_mb / 1024)} GB`);
+          parts.push(`VRAM ${fmt1.format((data.gpu.used_mb || 0) / 1024)} / ${fmt0.format(data.gpu.total_mb / 1024)} GB`);
         }
         if (data.gpu.temperature != null) parts.push(fmt0.format(data.gpu.temperature) + "°C");
+        if (data.gpu.power_w != null) parts.push(fmt0.format(data.gpu.power_w) + " W");
         gpuSubText = parts.join(" · ") || data.gpu.name;
-      } else if (hasIgpu) {
-        setText(gpuLabel, "iGPU");
-        const sharedGb = (data.igpu.shared_bytes || 0) / (1024 ** 3);
-        const totalRamGb = (data.ram?.total || 0) / (1024 ** 3);
-        // Scale shared VRAM against 50% of system RAM (typical Windows iGPU shared budget)
-        const sharedBudget = Math.max(4, totalRamGb * 0.5);
-        vramPct = sharedGb > 0 ? clamp((sharedGb / sharedBudget) * 100) : (gpuUsage * 0.45);
-        const parts = [];
-        if (sharedGb > 0) parts.push(`${fmt1.format(sharedGb)} / ${fmt0.format(sharedBudget)} GB`);
-        if (data.igpu.temperature != null) parts.push(fmt0.format(data.igpu.temperature) + "°C");
-        else if (data.cpu?.temperature != null) parts.push(fmt0.format(data.cpu.temperature) + "°C");
-        gpuSubText = parts.join(" · ") || data.igpu.model;
-      } else if (!data.online) {
-        setText(gpuLabel, "GPU");
-        gpuSubText = "Offline";
+      } else {
+        gpuNameEl.hidden = true;
       }
 
       const gpuGlow = Math.sqrt(gpuUsage / 100);
@@ -596,7 +679,7 @@
         fill.style.setProperty("--fill", (frac * 100).toFixed(1) + "%");
         chip.classList.toggle("lit", frac > 0.05);
       });
-      setText(gpuVal, (hasDgpu || hasIgpu) ? fmt0.format(gpuUsage) + "%" : "—");
+      setText(gpuVal, hasDgpu ? fmt0.format(gpuUsage) + "%" : "—");
       setText(gpuSub, gpuSubText);
 
       // ---- 4. SSD / NVMe UPDATE ----
@@ -642,11 +725,11 @@
 
       // ---- 5. INTER-COMPONENT PCB BUS ANIMATIONS ----
       const pcieMB = hasDgpu ? ((data.gpu.pcie_rx || 0) + (data.gpu.pcie_tx || 0)) / (1024 * 1024) : 0;
-      const pcieIntensity = Math.max(gpuUsage, clamp(Math.log1p(pcieMB) / Math.log1p(500) * 100));
-      bus.cpuRam.update(data.online ? Math.max(cpuPct, ramPct * 0.85) : 0);
-      bus.cpuGpu.update(data.online ? pcieIntensity : 0);
+      const pcieIntensity = hasDgpu ? Math.max(gpuUsage, clamp(Math.log1p(pcieMB) / Math.log1p(500) * 100)) : 0;
+      bus.cpuRam.update(data.online ? Math.max(cpuPct, igpuPct, ramPct * 0.85) : 0);
+      bus.cpuGpu.update(data.online && hasDgpu ? pcieIntensity : 0);
       bus.cpuSsd.update(data.online ? Math.max(ssdActivity, cpuPct * 0.25) : 0);
-      bus.gpuRam.update(data.online ? Math.max(gpuUsage * 0.8, vramPct * 0.5) : 0);
+      bus.gpuRam.update(data.online && hasDgpu ? Math.max(gpuUsage * 0.8, vramPct * 0.5) : 0);
 
       // ---- 6. BOTTOM ACTIVITY SPARKLINE ----
       const hist = Array.isArray(data.history) ? data.history : [];

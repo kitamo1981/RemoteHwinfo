@@ -1,5 +1,14 @@
 # Historia zmian · RemoteHwinfo
 
+## RemoteHwinfo-v2.1.1 (`v2.1.1`) — 2026-12-08
+
+### Ulepszenia widoku wielu komputerów (`Wiele PC`)
+- **Obsługa 2 kart graficznych (iGPU + dedykowane GPU):**
+  - Gdy komputer ma iGPU oraz zewnętrzną kartę GPU, moduł **CPU + iGPU** wyświetla procesor z podzielonym na pół rdzeniem (lewa strona: fioletowe rdzenie CPU z iskierkami, prawa strona: miętowe rdzenie iGPU z iskierkami + odczyty `%`, temperatury i współdzielonej pamięci), natomiast moduł **GPU** prezentuje wyłącznie zewnętrzną kartę graficzną na całej swojej szerokości.
+  - Gdy komputer ma wyłącznie **iGPU** (bez zewnętrznej karty), moduł zewnętrznego GPU jest ukryty (wraz ze ścieżkami PCIe), a powiększony blok **CPU + iGPU** zajmuje całą lewą stronę płyty głównej.
+- **Znacznie powiększone grafiki wszystkich podzespołów:** przeniesiono kompaktowe etykiety i metryki nad/pod fotorealistyczne wizualizacje — pełnoszerokościowa karta GPU (`desktop-gpu.png`), pełnoszerokościowy poziomy dysk M.2 NVMe (`storage-board.png` z 4 kośćmi NAND i poziomymi impulsami R/W), powiększony procesor (`cpu-package.png`) i większe kości RAM (`hardware-atlas.png`).
+- Poprawiono odczyt nazwy iGPU z pola `name` w `fleet.py`.
+
 ## RemoteHwinfo-v2.1.0 (`v2.1.0`) — 2026-12-08
 
 ### Nowe funkcje

@@ -140,7 +140,7 @@ def summarize_snapshot(snapshot, peer, *, local=False, scheme="http", latency_ms
         if ram_total > 0 and shared_bytes > 0:
             shared_percent = round(min(100.0, shared_bytes * 100.0 / ram_total), 1)
         igpu_summary = {
-            "model": str(igpu_raw.get("model") or "iGPU"),
+            "model": str(igpu_raw.get("name") or igpu_raw.get("model") or "iGPU"),
             "usage": _num(igpu_raw.get("usage"), 1),
             "temperature": _num(igpu_raw.get("temperature"), 1),
             "shared_bytes": shared_bytes,
