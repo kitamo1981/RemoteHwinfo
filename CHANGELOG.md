@@ -1,5 +1,17 @@
 # Historia zmian · RemoteHwinfo
 
+## RemoteHwinfo-v2.2.0 (`v2.2.0`) — 2026-12-08
+
+### Optymalizacja i skrócenie kodu (~1800 linii mniej)
+- **Backend Python (`fleet.py`, `sensors.py`, `gpu_detect.py`, `history_alerts.py`, `monitor.py`):**
+  - Stała pula wątków `ThreadPoolExecutor` oraz współdzielony kontekst TLS w `FleetManager` (z czystym zamykaniem w `DashboardServer.server_close()`).
+  - Jednorazowe buforowanie `kernel32` (HWiNFO64 shared memory) oraz ścieżki `smartctl` + prekompilowane wyrażenia regularne w `sensors.py` i `gpu_detect.py`.
+  - Wspólne helpery JSON (`send_json`, `read_json_body`, `_read_config_dict`) w `monitor.py` i ujednolicone szablony w `history_alerts.py` oraz `fleet.py`.
+- **Frontend JS i CSS (`fleet.js`, `fleet.css`, `app.js`, `app.css`):**
+  - Buforowanie zapisów zmiennych CSS (`WeakMap` `setVar`) oraz sygnatur mini-wykresu SSD w `fleet.js` — eliminuje zbędne przeliczanie stylów i przerysowywanie `<canvas>` co 2 s.
+  - Automatyczne wstrzymywanie odpytywania `/api/status` widoku pojedynczego PC podczas pracy w zakładce **Wiele PC** (z natychmiastowym wznowieniem po powrocie do **Pojedynczy PC**).
+  - Znaczne skrócenie i konsolidacja `fleet.css`, `fleet.js` oraz `app.css` bez zmian wizualnych i z zachowaniem pełnej zgodności z `audyt-animacji.cjs`.
+
 ## RemoteHwinfo-v2.1.2 (`v2.1.2`) — 2026-12-08
 
 ### Poprawki

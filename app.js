@@ -741,7 +741,7 @@ function render(data) {
 }
 
 async function poll(current) {
-  if (current !== generation || document.hidden) return;
+  if (current !== generation || document.hidden || document.documentElement.dataset.viewMode === "fleet") return;
   try {
     const response = await fetch("/api/status", {
       cache: "no-store",
@@ -796,6 +796,11 @@ diskResetButton.addEventListener("click", async () => {
 
 document.addEventListener("visibilitychange", () => {
   document.documentElement.classList.toggle("background-tab", document.hidden);
+  window.clearTimeout(pollTimer);
+  const current = ++generation;
+  if (!document.hidden && document.documentElement.dataset.viewMode !== "fleet") poll(current);
+});
+window.addEventListener("stanpc-single-resume", () => {
   window.clearTimeout(pollTimer);
   const current = ++generation;
   if (!document.hidden) poll(current);

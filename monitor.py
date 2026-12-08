@@ -76,21 +76,21 @@ def load_config(path):
             TerminalSettings.load(data.get("ssh_terminal"), path))
 
 
-def load_alert_config(path):
+def _read_config_dict(path):
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     except (OSError, ValueError):
-        return validate_alert_config(None)
-    return validate_alert_config(data.get("alerts") if isinstance(data, dict) else None)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_alert_config(path):
+    return validate_alert_config(_read_config_dict(path).get("alerts"))
 
 
 def load_fleet_config(path):
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
-    except (OSError, ValueError):
-        return []
-    try:
-        return validate_fleet_config(data.get("fleet") if isinstance(data, dict) else None)
+        return validate_fleet_config(_read_config_dict(path).get("fleet"))
     except ValueError:
         return []
 
@@ -820,6 +820,8 @@ class DashboardServer(ThreadingHTTPServer):
         super().process_request_thread(request, client_address)
 
     def server_close(self):
+        if hasattr(self, "fleet") and self.fleet is not None:
+            self.fleet.close()
         if hasattr(self, "monitor") and self.monitor is not None:
             self.monitor.close()
         if self.terminal:
@@ -851,6 +853,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_json(self, status, payload, headers=()):
+        self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"), headers=headers)
+
+    def read_json_body(self, max_bytes=8192):
+        length = int(self.headers.get("Content-Length") or "0")
+        if length <= 0 or length > max_bytes:
+            raise ValueError("Nieprawidłowy rozmiar żądania.")
+        return json.loads(self.rfile.read(length).decode("utf-8"))
+
     def client_allowed(self):
         client = ipaddress.IPv4Address(self.client_address[0])
         return (client in self.server.network
@@ -870,23 +881,19 @@ class Handler(BaseHTTPRequestHandler):
         elif static_path == "/api/status":
             data = self.server.monitor.snapshot
             if data is None or time.time() * 1000 - data["sampled_at"] > 12000:
-                self.send_body(503, "application/json", b'{"error":"waiting for metrics"}')
+                self.send_json(503, {"error": "waiting for metrics"})
                 return
-            self.send_body(200, "application/json", json.dumps(data).encode("utf-8"))
+            self.send_json(200, data)
         elif static_path == "/api/fleet":
-            payload = self.server.fleet.poll_all()
-            self.send_body(200, "application/json", json.dumps(payload).encode("utf-8"))
+            self.send_json(200, self.server.fleet.poll_all())
         elif static_path == "/api/history":
             params = parse_qs(parsed.query)
-            raw_window = (params.get("window") or ["900"])[0]
             try:
-                window = int(raw_window)
+                window = int((params.get("window") or ["900"])[0])
             except ValueError:
-                self.send_body(400, "application/json", b'{"error":"invalid window"}')
+                self.send_json(400, {"error": "invalid window"})
                 return
-            samples = self.server.monitor.history.query(window)
-            body = json.dumps({"window": max(60, min(3600, window)), "samples": samples}).encode("utf-8")
-            self.send_body(200, "application/json", body)
+            self.send_json(200, {"window": max(60, min(3600, window)), "samples": self.server.monitor.history.query(window)})
         elif static_path == "/api/export":
             params = parse_qs(parsed.query)
             fmt = (params.get("format") or ["json"])[0].lower()
@@ -936,60 +943,44 @@ class Handler(BaseHTTPRequestHandler):
             if action != "reset-hourly-write":
                 self.send_body(403, "text/plain", b"Forbidden")
                 return
-            if not self.server.monitor.reset_disk_hour():
-                self.send_body(503, "application/json", b'{"error":"disk counters unavailable"}')
-            else:
-                self.send_body(200, "application/json", b'{"reset":true}')
+            self.send_json(200, {"reset": True}) if self.server.monitor.reset_disk_hour() else self.send_json(503, {"error": "disk counters unavailable"})
             return
         if self.path == "/api/alerts/config":
             if action != "update-alerts":
                 self.send_body(403, "text/plain", b"Forbidden")
                 return
             try:
-                length = int(self.headers.get("Content-Length") or "0")
-                if length <= 0 or length > 8192:
-                    raise ValueError("Nieprawidłowy rozmiar żądania.")
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
-                updated = self.server.monitor.alerts.update_config(payload)
+                updated = self.server.monitor.alerts.update_config(self.read_json_body())
             except (OSError, ValueError) as error:
-                self.send_body(400, "application/json", json.dumps({"error": str(error)}).encode("utf-8"))
+                self.send_json(400, {"error": str(error)})
                 return
-            self.send_body(200, "application/json", json.dumps({"alerts": updated}).encode("utf-8"))
+            self.send_json(200, {"alerts": updated})
             return
         if self.path == "/api/fleet/hosts":
             if action != "update-fleet":
                 self.send_body(403, "text/plain", b"Forbidden")
                 return
             try:
-                length = int(self.headers.get("Content-Length") or "0")
-                if length <= 0 or length > 8192:
-                    raise ValueError("Nieprawidłowy rozmiar żądania.")
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                payload = self.read_json_body()
                 if not isinstance(payload, dict):
                     raise ValueError("Oczekiwano obiektu JSON.")
                 op = payload.get("action")
                 if op == "add":
-                    self.server.fleet.add_peer(
-                        payload.get("address", ""),
-                        port=int(payload.get("port") or PORT),
-                        label=str(payload.get("label") or ""),
-                    )
+                    self.server.fleet.add_peer(payload.get("address", ""), port=int(payload.get("port") or PORT), label=str(payload.get("label") or ""))
                 elif op == "remove":
                     self.server.fleet.remove_peer(str(payload.get("id") or ""))
                 else:
                     raise ValueError("Nieznana operacja floty.")
             except (OSError, ValueError, TypeError) as error:
-                self.send_body(400, "application/json", json.dumps({"error": str(error)}).encode("utf-8"))
+                self.send_json(400, {"error": str(error)})
                 return
-            fleet_data = self.server.fleet.poll_all(force=True)
-            self.send_body(200, "application/json", json.dumps(fleet_data).encode("utf-8"))
+            self.send_json(200, self.server.fleet.poll_all(force=True))
             return
         if self.path == "/api/fleet/discover":
             if action != "discover-fleet":
                 self.send_body(403, "text/plain", b"Forbidden")
                 return
-            discovered = self.server.fleet.discover_lan(port=PORT)
-            self.send_body(200, "application/json", json.dumps({"discovered": discovered}).encode("utf-8"))
+            self.send_json(200, {"discovered": self.server.fleet.discover_lan(port=PORT)})
             return
         self.send_body(404, "text/plain", b"Not found")
 

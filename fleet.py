@@ -15,6 +15,7 @@ LAN_RANGES = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "1
 MAX_PEERS = 24
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 SPARKLINE_LEN = 42
+_TLS_CTX = ssl._create_unverified_context()
 
 
 def is_allowed_lan_ip(ip_obj):
@@ -25,32 +26,28 @@ def is_allowed_lan_ip(ip_obj):
 
 def parse_peer_spec(entry):
     """Validate a single fleet peer entry (string 'ip[:port]' or dict)."""
-    label = ""
-    port = DEFAULT_PORT
+    label, port = "", DEFAULT_PORT
     if isinstance(entry, str):
         raw = entry.strip()
         if not raw:
             raise ValueError("Adres hosta we flocie nie może być pusty.")
         if ":" in raw:
-            host_part, port_part = raw.rsplit(":", 1)
-            if not port_part.isdecimal():
+            addr_str, p_str = raw.rsplit(":", 1)
+            if not p_str.isdecimal():
                 raise ValueError(f"Nieprawidłowy port hosta: {raw}")
-            port = int(port_part)
+            port = int(p_str)
         else:
-            host_part = raw
-        address_str = host_part.strip()
+            addr_str = raw
     elif isinstance(entry, dict):
-        allowed_keys = {"id", "address", "port", "label"}
-        extra = set(entry) - allowed_keys
+        extra = set(entry) - {"id", "address", "port", "label"}
         if extra:
             raise ValueError("Nieznane pola wpisu floty: " + ", ".join(sorted(extra)))
-        address_str = str(entry.get("address") or "").strip()
-        if "port" in entry and entry["port"] is not None:
-            raw_port = entry["port"]
-            if isinstance(raw_port, bool) or not isinstance(raw_port, int):
+        addr_str = str(entry.get("address") or "").strip()
+        if entry.get("port") is not None:
+            if isinstance(entry["port"], bool) or not isinstance(entry["port"], int):
                 raise ValueError("Port hosta we flocie musi być liczbą całkowitą.")
-            port = raw_port
-        if "label" in entry and entry["label"] is not None:
+            port = entry["port"]
+        if entry.get("label") is not None:
             if not isinstance(entry["label"], str):
                 raise ValueError("Etykieta hosta we flocie musi być tekstem.")
             label = entry["label"].strip()[:48]
@@ -58,10 +55,9 @@ def parse_peer_spec(entry):
         raise ValueError("Każdy wpis w polu fleet musi być adresem IPv4 lub obiektem.")
 
     try:
-        ip_obj = ipaddress.IPv4Address(address_str)
+        ip_obj = ipaddress.IPv4Address(addr_str.strip())
     except ValueError as error:
-        raise ValueError(f"Nieprawidłowy adres IPv4 we flocie: {address_str!r}") from error
-
+        raise ValueError(f"Nieprawidłowy adres IPv4 we flocie: {addr_str!r}") from error
     if not is_allowed_lan_ip(ip_obj):
         raise ValueError(f"Adres {ip_obj} spoza sieci lokalnej (LAN) nie jest dozwolony.")
     if not (1 <= port <= 65535):
@@ -80,16 +76,14 @@ def validate_fleet_config(raw):
         return []
     if not isinstance(raw, list):
         raise ValueError("Pole fleet musi być listą komputerów.")
-    peers = []
-    seen = set()
+    peers, seen = [], set()
     for item in raw:
         peer = parse_peer_spec(item)
-        if peer["id"] in seen:
-            continue
-        seen.add(peer["id"])
-        peers.append(peer)
-        if len(peers) > MAX_PEERS:
-            raise ValueError(f"Maksymalna liczba komputerów we flocie to {MAX_PEERS}.")
+        if peer["id"] not in seen:
+            seen.add(peer["id"])
+            peers.append(peer)
+            if len(peers) > MAX_PEERS:
+                raise ValueError(f"Maksymalna liczba komputerów we flocie to {MAX_PEERS}.")
     return peers
 
 
@@ -97,198 +91,21 @@ def _num(value, digits=1):
     if value is None or isinstance(value, bool):
         return None
     try:
-        parsed = float(value)
+        return round(float(value), digits)
     except (TypeError, ValueError):
         return None
-    return round(parsed, digits)
 
 
-def summarize_snapshot(snapshot, peer, *, local=False, scheme="http", latency_ms=None, history=None):
-    """Extract compact telemetry summary for a multi-PC module card."""
-    ip = peer["address"]
-    port = peer["port"]
-    peer_id = peer["id"]
-
-    sensors = snapshot.get("sensors") if isinstance(snapshot.get("sensors"), dict) else {}
-    cpu_sensors = sensors.get("cpu") if isinstance(sensors.get("cpu"), dict) else {}
-    gpu_sensors = sensors.get("gpu") if isinstance(sensors.get("gpu"), dict) else {}
-
-    physical_cores = snapshot.get("physical_cores")
-    logical_cores = snapshot.get("cores")
-    core_loads = physical_cores if isinstance(physical_cores, list) and physical_cores else (
-        logical_cores if isinstance(logical_cores, list) else []
-    )
-    compact_cores = [_num(val, 0) or 0.0 for val in core_loads[:16]]
-
-    cpu_percent = _num(snapshot.get("cpu"), 1)
-    cpu_temp = _num(snapshot.get("cpu_temperature"), 1)
-    if cpu_temp is None:
-        cpu_temp = _num(cpu_sensors.get("temperature"), 1)
-    cpu_power = _num(cpu_sensors.get("power_w"), 1)
-    cpu_clock = _num(cpu_sensors.get("clock_mhz"), 0)
-
-    ram_raw = snapshot.get("ram") if isinstance(snapshot.get("ram"), dict) else {}
-    ram_used = int(ram_raw.get("used") or 0)
-    ram_total = int(ram_raw.get("total") or 0)
-    ram_percent = _num(ram_raw.get("percent"), 1)
-
-    igpu_raw = snapshot.get("igpu") if isinstance(snapshot.get("igpu"), dict) else None
-    igpu_summary = None
-    shared_percent = 0.0
-    if igpu_raw:
-        shared_bytes = int(igpu_raw.get("shared_bytes") or 0)
-        if ram_total > 0 and shared_bytes > 0:
-            shared_percent = round(min(100.0, shared_bytes * 100.0 / ram_total), 1)
-        igpu_summary = {
-            "model": str(igpu_raw.get("name") or igpu_raw.get("model") or "iGPU"),
-            "usage": _num(igpu_raw.get("usage"), 1),
-            "temperature": _num(igpu_raw.get("temperature"), 1),
-            "shared_bytes": shared_bytes,
-        }
-
-    gpus_raw = snapshot.get("gpus") if isinstance(snapshot.get("gpus"), list) else []
-    primary_gpu = None
-    if gpus_raw:
-        first = gpus_raw[0] if isinstance(gpus_raw[0], dict) else {}
-        used_mb = _num(first.get("used"), 0)
-        total_mb = _num(first.get("total"), 0)
-        vram_pct = None
-        if used_mb is not None and total_mb and total_mb > 0:
-            vram_pct = round(min(100.0, max(0.0, used_mb * 100.0 / total_mb)), 1)
-        primary_gpu = {
-            "name": str(first.get("name") or "GPU"),
-            "usage": _num(first.get("usage"), 1),
-            "used_mb": used_mb,
-            "total_mb": total_mb,
-            "vram_percent": vram_pct,
-            "temperature": _num(first.get("temperature"), 1),
-            "power_w": _num(first.get("power_w"), 1) or _num(gpu_sensors.get("power_w"), 1),
-            "clock_mhz": _num(first.get("clock_mhz"), 0) or _num(gpu_sensors.get("clock_mhz"), 0),
-            "pcie_rx": int(first.get("pcie_rx") or 0),
-            "pcie_tx": int(first.get("pcie_tx") or 0),
-        }
-
-    drives_raw = snapshot.get("drives") if isinstance(snapshot.get("drives"), list) else []
-    total_read = 0
-    total_write = 0
-    max_disk_temp = None
-    compact_drives = []
-    for drive in drives_raw:
-        if not isinstance(drive, dict):
-            continue
-        rates = drive.get("rates") if isinstance(drive.get("rates"), list) and len(drive.get("rates")) >= 2 else [0, 0]
-        r_bps = int(rates[0] or 0)
-        w_bps = int(rates[1] or 0)
-        total_read += r_bps
-        total_write += w_bps
-        smart = drive.get("smart") if isinstance(drive.get("smart"), dict) else {}
-        d_temp = _num(smart.get("temperature"), 0)
-        if d_temp is not None and (max_disk_temp is None or d_temp > max_disk_temp):
-            max_disk_temp = d_temp
-        if len(compact_drives) < 6:
-            compact_drives.append({
-                "name": str(drive.get("name") or ""),
-                "model": str(drive.get("model") or ""),
-                "read_bps": r_bps,
-                "write_bps": w_bps,
-                "temp": d_temp,
-                "health": smart.get("health"),
-                "wear": smart.get("wear"),
-            })
-
-    if not drives_raw and isinstance(snapshot.get("disk"), list) and len(snapshot["disk"]) >= 2:
-        total_read = int(snapshot["disk"][0] or 0)
-        total_write = int(snapshot["disk"][1] or 0)
-
-    net_raw = snapshot.get("network") if isinstance(snapshot.get("network"), list) and len(snapshot["network"]) >= 2 else [0, 0]
-    alerts_raw = snapshot.get("alerts") if isinstance(snapshot.get("alerts"), list) else []
-    compact_alerts = [
-        {
-            "id": str(a.get("id") or ""),
-            "severity": str(a.get("level") or a.get("severity") or "warning"),
-            "metric": str(a.get("id") or a.get("metric") or ""),
-            "title": str(a.get("title") or a.get("message") or "Alert"),
-            "message": str(a.get("title") or a.get("message") or a.get("detail") or "Alert"),
-            "detail": str(a.get("detail") or ""),
-        }
-        for a in alerts_raw[:8]
-        if isinstance(a, dict)
-    ]
-
-    host_name = peer.get("label") or str(snapshot.get("host") or ip)
+def _base_summary(peer, *, local=False, scheme="http", online=False, error=None, latency_ms=None, history=None):
+    ip, port = peer["address"], peer["port"]
     return {
-        "id": peer_id,
-        "ip": ip,
-        "port": port,
-        "local": local,
-        "scheme": scheme,
-        "url": f"{scheme}://{ip}:{port}/",
-        "online": True,
-        "error": None,
-        "latency_ms": latency_ms,
-        "sampled_at": snapshot.get("sampled_at") or int(time.time() * 1000),
-        "host": host_name,
-        "raw_host": str(snapshot.get("host") or ip),
-        "label": peer.get("label") or "",
-        "uptime": int(snapshot.get("uptime") or 0),
-        "cpu_model": str(snapshot.get("cpu_model") or ""),
-        "cpu": {
-            "percent": cpu_percent,
-            "temperature": cpu_temp,
-            "power_w": cpu_power,
-            "clock_mhz": cpu_clock,
-            "cores": compact_cores,
-        },
-        "igpu": igpu_summary,
-        "gpu": primary_gpu,
-        "gpu_count": len(gpus_raw),
-        "ram": {
-            "used": ram_used,
-            "total": ram_total,
-            "percent": ram_percent,
-            "shared_percent": shared_percent,
-        },
-        "ssd": {
-            "read_bps": total_read,
-            "write_bps": total_write,
-            "max_temp": max_disk_temp,
-            "drive_count": len(drives_raw),
-            "drives": compact_drives,
-        },
-        "network": {
-            "rx_bps": int(net_raw[0] or 0),
-            "tx_bps": int(net_raw[1] or 0),
-            "interface": str(snapshot.get("interface") or ""),
-        },
-        "alerts": compact_alerts,
-        "history": list(history["load"]) if history else [],
-        "ssd_history": list(history["ssd"]) if history else [],
-    }
-
-
-def offline_summary(peer, error_message, *, scheme="https", history=None):
-    ip = peer["address"]
-    port = peer["port"]
-    return {
-        "id": peer["id"],
-        "ip": ip,
-        "port": port,
-        "local": False,
-        "scheme": scheme,
-        "url": f"{scheme}://{ip}:{port}/",
-        "online": False,
-        "error": error_message,
-        "latency_ms": None,
-        "sampled_at": int(time.time() * 1000),
-        "host": peer.get("label") or ip,
-        "raw_host": ip,
-        "label": peer.get("label") or "",
-        "uptime": 0,
-        "cpu_model": "",
+        "id": peer["id"], "ip": ip, "port": port, "local": local, "scheme": scheme,
+        "url": f"{scheme}://{ip}:{port}/", "online": online, "error": error,
+        "latency_ms": latency_ms, "sampled_at": int(time.time() * 1000),
+        "host": peer.get("label") or ip, "raw_host": ip, "label": peer.get("label") or "",
+        "uptime": 0, "cpu_model": "",
         "cpu": {"percent": None, "temperature": None, "power_w": None, "clock_mhz": None, "cores": []},
-        "igpu": None,
-        "gpu": None,
-        "gpu_count": 0,
+        "igpu": None, "gpu": None, "gpu_count": 0,
         "ram": {"used": 0, "total": 0, "percent": None, "shared_percent": 0.0},
         "ssd": {"read_bps": 0, "write_bps": 0, "max_temp": None, "drive_count": 0, "drives": []},
         "network": {"rx_bps": 0, "tx_bps": 0, "interface": ""},
@@ -298,14 +115,102 @@ def offline_summary(peer, error_message, *, scheme="https", history=None):
     }
 
 
+def offline_summary(peer, error_message, *, scheme="https", history=None):
+    return _base_summary(peer, local=False, scheme=scheme, online=False, error=error_message, history=history)
+
+
+def summarize_snapshot(snapshot, peer, *, local=False, scheme="http", latency_ms=None, history=None):
+    """Extract compact telemetry summary for a multi-PC module card."""
+    out = _base_summary(peer, local=local, scheme=scheme, online=True, latency_ms=latency_ms, history=history)
+    sensors = snapshot.get("sensors") if isinstance(snapshot.get("sensors"), dict) else {}
+    cpu_s = sensors.get("cpu") if isinstance(sensors.get("cpu"), dict) else {}
+    gpu_s = sensors.get("gpu") if isinstance(sensors.get("gpu"), dict) else {}
+
+    cores = snapshot.get("physical_cores") or snapshot.get("cores") or []
+    ram = snapshot.get("ram") if isinstance(snapshot.get("ram"), dict) else {}
+    ram_total = int(ram.get("total") or 0)
+    igpu = snapshot.get("igpu") if isinstance(snapshot.get("igpu"), dict) else None
+    shared_bytes = int(igpu.get("shared_bytes") or 0) if igpu else 0
+    shared_pct = round(min(100.0, shared_bytes * 100.0 / ram_total), 1) if ram_total > 0 and shared_bytes > 0 else 0.0
+
+    gpus = snapshot.get("gpus") if isinstance(snapshot.get("gpus"), list) else []
+    primary_gpu = None
+    if gpus and isinstance(gpus[0], dict):
+        g = gpus[0]
+        used_mb, total_mb = _num(g.get("used"), 0), _num(g.get("total"), 0)
+        primary_gpu = {
+            "name": str(g.get("name") or "GPU"), "usage": _num(g.get("usage"), 1),
+            "used_mb": used_mb, "total_mb": total_mb,
+            "vram_percent": round(min(100.0, max(0.0, used_mb * 100.0 / total_mb)), 1) if used_mb is not None and total_mb else None,
+            "temperature": _num(g.get("temperature"), 1),
+            "power_w": _num(g.get("power_w"), 1) or _num(gpu_s.get("power_w"), 1),
+            "clock_mhz": _num(g.get("clock_mhz"), 0) or _num(gpu_s.get("clock_mhz"), 0),
+            "pcie_rx": int(g.get("pcie_rx") or 0), "pcie_tx": int(g.get("pcie_tx") or 0),
+        }
+
+    drives = snapshot.get("drives") if isinstance(snapshot.get("drives"), list) else []
+    total_r = total_w = 0
+    max_temp = None
+    compact_drives = []
+    for d in drives:
+        if not isinstance(d, dict):
+            continue
+        rates = d.get("rates") if isinstance(d.get("rates"), list) and len(d.get("rates")) >= 2 else (0, 0)
+        r_bps, w_bps = int(rates[0] or 0), int(rates[1] or 0)
+        total_r += r_bps
+        total_w += w_bps
+        smart = d.get("smart") if isinstance(d.get("smart"), dict) else {}
+        d_temp = _num(smart.get("temperature"), 0)
+        if d_temp is not None and (max_temp is None or d_temp > max_temp):
+            max_temp = d_temp
+        if len(compact_drives) < 6:
+            compact_drives.append({
+                "name": str(d.get("name") or ""), "model": str(d.get("model") or ""),
+                "read_bps": r_bps, "write_bps": w_bps, "temp": d_temp,
+                "health": smart.get("health"), "wear": smart.get("wear"),
+            })
+    if not drives and isinstance(snapshot.get("disk"), list) and len(snapshot["disk"]) >= 2:
+        total_r, total_w = int(snapshot["disk"][0] or 0), int(snapshot["disk"][1] or 0)
+
+    net = snapshot.get("network") if isinstance(snapshot.get("network"), list) and len(snapshot["network"]) >= 2 else (0, 0)
+    raw_host = str(snapshot.get("host") or peer["address"])
+    out.update({
+        "sampled_at": snapshot.get("sampled_at") or out["sampled_at"],
+        "host": peer.get("label") or raw_host, "raw_host": raw_host,
+        "uptime": int(snapshot.get("uptime") or 0), "cpu_model": str(snapshot.get("cpu_model") or ""),
+        "cpu": {
+            "percent": _num(snapshot.get("cpu"), 1),
+            "temperature": _num(snapshot.get("cpu_temperature"), 1) or _num(cpu_s.get("temperature"), 1),
+            "power_w": _num(cpu_s.get("power_w"), 1), "clock_mhz": _num(cpu_s.get("clock_mhz"), 0),
+            "cores": [_num(v, 0) or 0.0 for v in cores[:16]],
+        },
+        "igpu": {
+            "model": str(igpu.get("name") or igpu.get("model") or "iGPU"),
+            "usage": _num(igpu.get("usage"), 1), "temperature": _num(igpu.get("temperature"), 1),
+            "shared_bytes": shared_bytes,
+        } if igpu else None,
+        "gpu": primary_gpu, "gpu_count": len(gpus),
+        "ram": {"used": int(ram.get("used") or 0), "total": ram_total, "percent": _num(ram.get("percent"), 1), "shared_percent": shared_pct},
+        "ssd": {"read_bps": total_r, "write_bps": total_w, "max_temp": max_temp, "drive_count": len(drives), "drives": compact_drives},
+        "network": {"rx_bps": int(net[0] or 0), "tx_bps": int(net[1] or 0), "interface": str(snapshot.get("interface") or "")},
+        "alerts": [
+            {
+                "id": str(a.get("id") or ""),
+                "severity": str(a.get("level") or a.get("severity") or "warning"),
+                "metric": str(a.get("id") or a.get("metric") or ""),
+                "title": str(a.get("title") or a.get("message") or "Alert"),
+                "message": str(a.get("title") or a.get("message") or a.get("detail") or "Alert"),
+                "detail": str(a.get("detail") or ""),
+            }
+            for a in (snapshot.get("alerts") or [])[:8] if isinstance(a, dict)
+        ],
+    })
+    return out
+
+
 def _http_fetch_json(ip, port, use_tls, timeout=2.5):
-    conn = None
+    conn = http.client.HTTPSConnection(ip, port, timeout=timeout, context=_TLS_CTX) if use_tls else http.client.HTTPConnection(ip, port, timeout=timeout)
     try:
-        if use_tls:
-            ctx = ssl._create_unverified_context()
-            conn = http.client.HTTPSConnection(ip, port, timeout=timeout, context=ctx)
-        else:
-            conn = http.client.HTTPConnection(ip, port, timeout=timeout)
         conn.request("GET", "/api/status", headers={"Host": f"{ip}:{port}", "Accept": "application/json"})
         resp = conn.getresponse()
         raw = resp.read(MAX_RESPONSE_BYTES + 1)
@@ -322,29 +227,24 @@ def _http_fetch_json(ip, port, use_tls, timeout=2.5):
             raise ValueError("Nieprawidłowa odpowiedź serwera Stan PC.")
         return data
     finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except OSError:
-                pass
+        try:
+            conn.close()
+        except OSError:
+            pass
 
 
 def fetch_remote_status(ip, port, preferred_scheme="https", timeout=2.5):
     """Fetch /api/status from a LAN peer, trying preferred scheme then fallback."""
     schemes = ("https", "http") if preferred_scheme == "https" else ("http", "https")
-    last_error = None
-    start = time.monotonic()
+    last_error, start = None, time.monotonic()
     for scheme in schemes:
         try:
             data = _http_fetch_json(ip, port, use_tls=(scheme == "https"), timeout=timeout)
-            latency = max(1, int((time.monotonic() - start) * 1000))
-            return data, scheme, latency
-        except (PermissionError, RuntimeError, ValueError) as error:
-            # HTTP-level error means the scheme worked, don't retry opposite scheme.
-            raise error
+            return data, scheme, max(1, int((time.monotonic() - start) * 1000))
+        except (PermissionError, RuntimeError, ValueError):
+            raise
         except (ssl.SSLError, http.client.HTTPException, OSError) as error:
             last_error = error
-            continue
     raise ConnectionError(f"Brak połączenia ({last_error or 'timeout'})")
 
 
@@ -352,42 +252,31 @@ class FleetManager:
     """Thread-safe manager for multi-PC fleet monitoring and LAN discovery."""
 
     def __init__(self, local_address, local_port, local_subnet, monitor, config_path, initial_peers=None, local_scheme_fn=None):
-        self.local_address = str(local_address)
-        self.local_port = int(local_port)
+        self.local_address, self.local_port = str(local_address), int(local_port)
         self.local_id = f"{self.local_address}:{self.local_port}"
-        self.local_subnet = local_subnet
-        self.monitor = monitor
+        self.local_subnet, self.monitor = local_subnet, monitor
         self.config_path = Path(config_path) if config_path else None
         self._scheme_fn = local_scheme_fn or (lambda: "http")
+        self._lock, self._poll_lock = threading.Lock(), threading.Lock()
+        self._peers = [p for p in (validate_fleet_config(initial_peers) if initial_peers else []) if p["id"] != self.local_id]
+        self._schemes, self._history = {}, {}
+        self._cache_time, self._cache_payload = 0.0, None
+        self._executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="fleet")
 
-        self._lock = threading.Lock()
-        self._peers = [
-            peer for peer in (validate_fleet_config(initial_peers) if initial_peers else [])
-            if peer["id"] != self.local_id
-        ]
-        self._schemes = {}
-        self._history = {}
-        self._cache_time = 0.0
-        self._cache_payload = None
-        self._poll_lock = threading.Lock()
+    def close(self):
+        self._executor.shutdown(wait=False, cancel_futures=True)
 
     def _record_history(self, peer_id, summary):
-        entry = self._history.setdefault(peer_id, {
-            "load": deque(maxlen=SPARKLINE_LEN),
-            "ssd": deque(maxlen=SPARKLINE_LEN),
-        })
+        entry = self._history.setdefault(peer_id, {"load": deque(maxlen=SPARKLINE_LEN), "ssd": deque(maxlen=SPARKLINE_LEN)})
         if summary["online"]:
-            cpu = summary["cpu"]["percent"] or 0.0
-            ram = summary["ram"]["percent"] or 0.0
+            cpu, ram = summary["cpu"]["percent"] or 0.0, summary["ram"]["percent"] or 0.0
             gpu = (summary["gpu"]["usage"] if summary["gpu"] else (summary["igpu"]["usage"] if summary["igpu"] else 0.0)) or 0.0
-            combined = round(min(100.0, max(0.0, cpu * 0.45 + gpu * 0.35 + ram * 0.20)), 1)
-            ssd_mb = round((summary["ssd"]["read_bps"] + summary["ssd"]["write_bps"]) / (1024 * 1024), 1)
-            entry["load"].append(combined)
-            entry["ssd"].append(ssd_mb)
+            entry["load"].append(round(min(100.0, max(0.0, cpu * 0.45 + gpu * 0.35 + ram * 0.20)), 1))
+            entry["ssd"].append(round((summary["ssd"]["read_bps"] + summary["ssd"]["write_bps"]) / 1048576, 1))
         else:
             entry["load"].append(0.0)
             entry["ssd"].append(0.0)
-        return entry
+        summary["history"], summary["ssd_history"] = list(entry["load"]), list(entry["ssd"])
 
     def get_peers(self):
         with self._lock:
@@ -402,23 +291,14 @@ class FleetManager:
             data = {}
         if not isinstance(data, dict):
             data = {}
-        serialized = []
-        for peer in peers:
-            if peer.get("label") or peer["port"] != DEFAULT_PORT:
-                item = {"address": peer["address"], "port": peer["port"]}
-                if peer.get("label"):
-                    item["label"] = peer["label"]
-                serialized.append(item)
-            else:
-                serialized.append(peer["address"])
-        data["fleet"] = serialized
+        data["fleet"] = [
+            ({k: p[k] for k in ("address", "port", "label") if k in p} if (p.get("label") or p["port"] != DEFAULT_PORT) else p["address"])
+            for p in peers
+        ]
         self.config_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def add_peer(self, address, port=DEFAULT_PORT, label=""):
-        spec = {"address": address, "port": port}
-        if label:
-            spec["label"] = label
-        peer = parse_peer_spec(spec)
+        peer = parse_peer_spec({"address": address, "port": port, **({"label": label} if label else {})})
         if peer["id"] == self.local_id:
             raise ValueError("Ten komputer jest już na liście jako host lokalny.")
         with self._lock:
@@ -456,31 +336,23 @@ class FleetManager:
             preferred = self._schemes.get(peer_id, self._scheme_fn())
         try:
             data, scheme, latency = fetch_remote_status(peer["address"], peer["port"], preferred_scheme=preferred)
+            summary = summarize_snapshot(data, peer, local=False, scheme=scheme, latency_ms=latency)
             with self._lock:
                 self._schemes[peer_id] = scheme
-                summary = summarize_snapshot(data, peer, local=False, scheme=scheme, latency_ms=latency)
-                hist = self._record_history(peer_id, summary)
-                summary["history"] = list(hist["load"])
-                summary["ssd_history"] = list(hist["ssd"])
-            return summary
+                self._record_history(peer_id, summary)
         except Exception as error:
+            summary = offline_summary(peer, str(error), scheme=preferred)
             with self._lock:
-                summary = offline_summary(peer, str(error), scheme=preferred)
-                hist = self._record_history(peer_id, summary)
-                summary["history"] = list(hist["load"])
-                summary["ssd_history"] = list(hist["ssd"])
-            return summary
+                self._record_history(peer_id, summary)
+        return summary
 
     def poll_all(self, force=False):
-        now = time.monotonic()
         with self._lock:
-            if not force and self._cache_payload is not None and (now - self._cache_time) < 1.4:
+            if not force and self._cache_payload is not None and (time.monotonic() - self._cache_time) < 1.4:
                 return self._cache_payload
-
         with self._poll_lock:
-            now = time.monotonic()
             with self._lock:
-                if not force and self._cache_payload is not None and (now - self._cache_time) < 1.4:
+                if not force and self._cache_payload is not None and (time.monotonic() - self._cache_time) < 1.4:
                     return self._cache_payload
                 peers = [dict(p) for p in self._peers]
 
@@ -488,36 +360,22 @@ class FleetManager:
             local_scheme = self._scheme_fn()
             local_snap = self.monitor.snapshot if self.monitor is not None else None
             if local_snap is not None:
+                local_summary = summarize_snapshot(local_snap, local_peer, local=True, scheme=local_scheme, latency_ms=0)
                 with self._lock:
-                    local_summary = summarize_snapshot(local_snap, local_peer, local=True, scheme=local_scheme, latency_ms=0)
-                    hist = self._record_history(self.local_id, local_summary)
-                    local_summary["history"] = list(hist["load"])
-                    local_summary["ssd_history"] = list(hist["ssd"])
+                    self._record_history(self.local_id, local_summary)
             else:
-                with self._lock:
-                    local_summary = offline_summary(local_peer, "Oczekiwanie na pomiary", scheme=local_scheme)
-                    local_summary["local"] = True
+                local_summary = _base_summary(local_peer, local=True, scheme=local_scheme, error="Oczekiwanie na pomiary")
 
-            remote_summaries = []
-            if peers:
-                workers = min(8, len(peers))
-                with ThreadPoolExecutor(max_workers=workers) as pool:
-                    remote_summaries = list(pool.map(self._poll_one_remote, peers))
-
-            nodes = [local_summary, *remote_summaries]
-            online_count = sum(1 for n in nodes if n["online"])
-            alert_count = sum(len(n["alerts"]) for n in nodes if n["online"])
+            nodes = [local_summary, *(list(self._executor.map(self._poll_one_remote, peers)) if peers else ())]
             payload = {
-                "local_id": self.local_id,
-                "sampled_at": int(time.time() * 1000),
-                "online_count": online_count,
+                "local_id": self.local_id, "sampled_at": int(time.time() * 1000),
+                "online_count": sum(1 for n in nodes if n["online"]),
                 "total_count": len(nodes),
-                "alert_count": alert_count,
+                "alert_count": sum(len(n["alerts"]) for n in nodes if n["online"]),
                 "nodes": nodes,
             }
             with self._lock:
-                self._cache_payload = payload
-                self._cache_time = time.monotonic()
+                self._cache_payload, self._cache_time = payload, time.monotonic()
             return payload
 
     def discover_lan(self, port=DEFAULT_PORT, connect_timeout=0.22):
@@ -525,10 +383,9 @@ class FleetManager:
         local_ip = ipaddress.IPv4Address(self.local_address)
         if local_ip.is_loopback:
             return []
-        # Limit discovery to a /24 around the local IP to keep scans sub-second.
-        scan_net = ipaddress.IPv4Network(f"{local_ip}/24", strict=False)
-        candidates = [str(ip) for ip in scan_net.hosts() if str(ip) != self.local_address]
-        existing_ids = {p["id"] for p in self.get_peers()} | {self.local_id}
+        candidates = [str(ip) for ip in ipaddress.IPv4Network(f"{local_ip}/24", strict=False).hosts() if str(ip) != self.local_address]
+        existing = {p["id"] for p in self.get_peers()} | {self.local_id}
+        pref_scheme = self._scheme_fn()
 
         def probe(ip_text):
             try:
@@ -536,38 +393,24 @@ class FleetManager:
                     pass
             except OSError:
                 return None
+            peer_id = f"{ip_text}:{port}"
             try:
-                data, scheme, latency = fetch_remote_status(ip_text, port, preferred_scheme=self._scheme_fn(), timeout=1.5)
-                peer_id = f"{ip_text}:{port}"
+                data, scheme, latency = fetch_remote_status(ip_text, port, preferred_scheme=pref_scheme, timeout=1.5)
                 return {
-                    "id": peer_id,
-                    "address": ip_text,
-                    "port": port,
-                    "host": str(data.get("host") or ip_text),
-                    "cpu_model": str(data.get("cpu_model") or ""),
-                    "scheme": scheme,
-                    "latency_ms": latency,
-                    "already_added": peer_id in existing_ids,
+                    "id": peer_id, "address": ip_text, "port": port,
+                    "host": str(data.get("host") or ip_text), "cpu_model": str(data.get("cpu_model") or ""),
+                    "scheme": scheme, "latency_ms": latency, "already_added": peer_id in existing,
                 }
             except PermissionError:
-                peer_id = f"{ip_text}:{port}"
                 return {
-                    "id": peer_id,
-                    "address": ip_text,
-                    "port": port,
-                    "host": ip_text,
-                    "cpu_model": "Wymaga dodania IP w viewer_ips",
-                    "scheme": self._scheme_fn(),
-                    "latency_ms": None,
-                    "already_added": peer_id in existing_ids,
+                    "id": peer_id, "address": ip_text, "port": port, "host": ip_text,
+                    "cpu_model": "Wymaga dodania IP w viewer_ips", "scheme": pref_scheme,
+                    "latency_ms": None, "already_added": peer_id in existing,
                 }
             except Exception:
                 return None
 
-        found = []
         with ThreadPoolExecutor(max_workers=48) as pool:
-            for item in pool.map(probe, candidates):
-                if item is not None:
-                    found.append(item)
+            found = [item for item in pool.map(probe, candidates) if item is not None]
         found.sort(key=lambda item: ipaddress.IPv4Address(item["address"]))
         return found
