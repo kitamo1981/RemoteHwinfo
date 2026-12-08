@@ -11,5 +11,6 @@
     "volume_percent_warn": 90,
     "disk_temp_warn": 60,
     "disk_health": true
-  }
+  },
+  "fleet": []
 }

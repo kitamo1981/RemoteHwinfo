@@ -46,7 +46,7 @@ function write(id, value) {
 function status(message, state) {
   ui.status.textContent = message;
   ui.status.dataset.state = state;
-  hardware.pause(state !== "live");
+  hardware.pause(state !== "live" || document.documentElement.dataset.viewMode === "fleet");
 }
 
 function bytes(value) {
@@ -652,7 +652,9 @@ async function loadHistory(windowSec) {
 }
 
 function render(data) {
-  ui.dashboard.hidden = false;
+  if (document.documentElement.dataset.viewMode !== "fleet") {
+    ui.dashboard.hidden = false;
+  }
   byId("subtitle").hidden = false;
   write("host", data.host);
   const hours = Math.floor(data.uptime / 3600);

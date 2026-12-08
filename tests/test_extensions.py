@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import disk_trace
+import fleet
 import gpu_detect
 import history_alerts
 import sensors
@@ -255,6 +256,92 @@ class HistoryAndAlertsTests(unittest.TestCase):
         self.assertEqual(snap["drives"]["PhysicalDrive1"]["session"]["read"][0]["name"], "chrome.exe")
         self.assertEqual(snap["drives"]["PhysicalDrive1"]["session"]["write"][0]["value"], 524288)
         self.assertEqual(snap["drives"]["PhysicalDrive2"]["session"]["write"][0]["name"], "backup.exe")
+
+
+class FleetTests(unittest.TestCase):
+    def test_validate_fleet_config_and_reject_public_ips(self):
+        peers = fleet.validate_fleet_config([
+            "192.168.1.15",
+            "192.168.1.15:8780",
+            {"address": "10.0.0.20", "port": 8781, "label": "SERWER-NAS"},
+        ])
+        self.assertEqual(len(peers), 2)
+        self.assertEqual(peers[0]["id"], "192.168.1.15:8780")
+        self.assertEqual(peers[1]["label"], "SERWER-NAS")
+        self.assertEqual(peers[1]["port"], 8781)
+
+        with self.assertRaises(ValueError):
+            fleet.validate_fleet_config(["8.8.8.8"])
+        with self.assertRaises(ValueError):
+            fleet.validate_fleet_config(["192.168.1.15:99999"])
+
+    def test_summarize_snapshot_and_fleet_manager(self):
+        sample_snapshot = {
+            "host": "STACJA-ROB",
+            "uptime": 7200,
+            "sampled_at": 1_700_000_000_000,
+            "cpu": 68.4,
+            "cpu_model": "AMD Ryzen 7 7800X3D",
+            "cpu_temperature": 69.0,
+            "physical_cores": [55, 70, 62, 80, 48, 72, 65, 90],
+            "sensors": {"cpu": {"power_w": 92.1, "clock_mhz": 4950}},
+            "ram": {"used": 21_260_088_115, "total": 34_359_738_368, "percent": 61.9},
+            "gpus": [{
+                "name": "NVIDIA GeForce RTX 4070",
+                "usage": 84,
+                "used": 8600,
+                "total": 12288,
+                "temperature": 71,
+                "pcie_rx": 120_000_000,
+                "pcie_tx": 24_000_000,
+            }],
+            "igpu": None,
+            "drives": [{
+                "name": "PhysicalDrive0",
+                "model": "NVMe 1TB",
+                "rates": [440_401_920, 193_986_560],
+                "smart": {"health": "Healthy", "temperature": 44, "wear": 4},
+            }],
+            "network": [1_500_000, 300_000],
+            "interface": "Ethernet",
+            "alerts": [{"id": "disk-temp-0", "level": "warning", "title": "SSD 62°C", "detail": "Wysoka temperatura"}],
+        }
+        summary = fleet.summarize_snapshot(
+            sample_snapshot,
+            {"id": "192.168.1.10:8780", "address": "192.168.1.10", "port": 8780},
+            local=True,
+            scheme="https",
+            latency_ms=0,
+        )
+        self.assertTrue(summary["online"])
+        self.assertEqual(summary["cpu"]["percent"], 68.4)
+        self.assertEqual(summary["cpu"]["power_w"], 92.1)
+        self.assertEqual(len(summary["cpu"]["cores"]), 8)
+        self.assertEqual(summary["gpu"]["usage"], 84.0)
+        self.assertAlmostEqual(summary["gpu"]["vram_percent"], 70.0, delta=0.2)
+        self.assertEqual(summary["ssd"]["max_temp"], 44.0)
+        self.assertEqual(summary["alerts"][0]["message"], "SSD 62°C")
+
+        class FakeMonitor:
+            snapshot = sample_snapshot
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "konfiguracja.json"
+            cfg.write_text('{"host_ip": "192.168.1.10", "viewer_ips": []}\n', encoding="utf-8")
+            import ipaddress
+            mgr = fleet.FleetManager(
+                "192.168.1.10", 8780, ipaddress.IPv4Network("192.168.1.0/24"),
+                FakeMonitor(), cfg, local_scheme_fn=lambda: "https",
+            )
+            mgr.add_peer("192.168.1.15", 8780, "MINI-PC")
+            saved = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertEqual(len(saved["fleet"]), 1)
+            self.assertEqual(saved["fleet"][0]["address"], "192.168.1.15")
+            with self.assertRaises(ValueError):
+                mgr.add_peer("192.168.1.10", 8780)
+            self.assertTrue(mgr.remove_peer("192.168.1.15:8780"))
+            saved_after = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertEqual(saved_after["fleet"], [])
 
 
 if __name__ == "__main__":

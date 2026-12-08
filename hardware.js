@@ -110,6 +110,42 @@ const hardware = (() => {
 
   const ram = ["ram-first", "ram-second"].map(id => cells(id, 10));
   const ramElectrons = ["ram-electrons-first", "ram-electrons-second"].map(id => electronField(id, 10));
+  const sparkSeeds = [
+    [14, 20, 4, -4, 2.2, .78, -.11], [32, 16, -3, 4, 2.6, .95, -.46],
+    [52, 22, 4, 3, 2.0, 1.09, -.83], [74, 18, -4, -3, 2.5, .86, -1.19],
+    [20, 44, 5, -3, 2.7, 1.16, -.29], [42, 40, -4, -4, 2.3, .74, -.67],
+    [64, 46, 3, 5, 2.8, 1.02, -1.05], [82, 42, -5, 3, 2.0, .91, -1.36],
+    [16, 70, 4, -5, 2.4, .83, -.19], [36, 66, -3, -4, 2.7, 1.12, -.59],
+    [56, 74, 4, -3, 2.1, .79, -.96], [78, 68, -4, -4, 2.6, 1.05, -1.28],
+    [26, 32, 3, 4, 2.0, .88, -.38], [60, 28, -3, 5, 2.4, .98, -.74],
+    [46, 56, 5, -2, 2.5, .76, -1.12], [70, 58, -4, 3, 2.1, 1.18, -1.49],
+    [24, 82, 3, -3, 2.2, .92, -.52], [68, 80, -3, -3, 2.3, .84, -.91],
+  ];
+  function sparkField(id) {
+    const container = byId(id);
+    if (!container) return () => {};
+    const items = sparkSeeds.map(([sx, sy, dx, dy, sz, sf, sp]) => {
+      const dot = document.createElement("i");
+      dot.style.setProperty("--sx", sx + "%");
+      dot.style.setProperty("--sy", sy + "%");
+      dot.style.setProperty("--dx", dx + "px");
+      dot.style.setProperty("--dy", dy + "px");
+      dot.style.setProperty("--sz", sz + "px");
+      dot.style.setProperty("--sf", String(sf));
+      dot.style.setProperty("--sp", sp + "s");
+      container.append(dot);
+      return dot;
+    });
+    return load => {
+      const pct = clamp(load);
+      const active = pct <= 1 ? 0 : Math.min(items.length, Math.max(2, Math.ceil(Math.sqrt(pct / 100) * items.length)));
+      const period = Math.max(.52, 2.3 - (pct / 100) * 1.72);
+      container.style.setProperty("--spark-period", period.toFixed(2) + "s");
+      items.forEach((dot, idx) => dot.classList.toggle("active", idx < active));
+    };
+  }
+  const cpuSparkField = sparkField("cpu-sparks");
+  const gpuSparkField = sparkField("gpu-sparks");
   const igpuGrid = byId("igpu-electrons");
   for (let index = 0; index < 12; index++) {
     const block = document.createElement("span");
@@ -178,6 +214,7 @@ const hardware = (() => {
       const activity = 10 * Math.sqrt(load);
       gpuDie(activity);
       gpuTraces(activity);
+      gpuSparkField(load);
       fill(vram, memory);
     },
     ram(usage, shared) {
@@ -191,7 +228,9 @@ const hardware = (() => {
       igpuGrid.classList.toggle("active", activity > 0);
     },
     cpu(usage) {
-      cpuTraces(clamp(usage));
+      const load = clamp(usage);
+      cpuTraces(load);
+      cpuSparkField(load);
     },
     pause(paused) {
       byId("dashboard").classList.toggle("paused", paused);

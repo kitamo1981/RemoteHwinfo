@@ -402,8 +402,18 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 }
 .ram-electrons .active { animation-name: electron-ram; animation-direction: normal; }
 @keyframes electron-ram { to { transform: translateY(-845%); } }
-.paused .electron-field .active, .paused .board-traces .pulse { animation-play-state: paused; opacity: .35; }
+.paused .electron-field .active, .paused .board-traces .pulse, .paused .core-sparks i.active { animation-play-state: paused; opacity: .35; }
 .paused .cpu-die-thread.active path { animation-play-state: paused; opacity: .35; }
+.chip-die::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, #e0fff8b8 0%, #63f4d06b 45%, transparent 78%);
+  mix-blend-mode: screen;
+  opacity: calc(var(--glow, 0) * .85);
+  transition: opacity .32s ease;
+  pointer-events: none;
+}
 @media (max-width: 430px) { .gpu-rankings { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 @media (prefers-reduced-motion: reduce) {
   .board-traces .pulse.active { animation: none; visibility: hidden; }
@@ -553,7 +563,8 @@ h3 { margin: 8px 0 2px; font-size: .85rem; }
 .paused .apu-circuit.active :is(.apu-pulse, .apu-contact-spark) { animation-play-state: paused; opacity: .3; }
 :is(.hardware.offscreen, .apu-links.offscreen, .background-tab #dashboard) :is(
   .board-traces .pulse.active, .cpu-die-thread.active path, .electron-field .active,
-  .storage-route .storage-pulse.active, .apu-circuit.active :is(.apu-pulse, .apu-contact-spark)
+  .storage-route .storage-pulse.active, .apu-circuit.active :is(.apu-pulse, .apu-contact-spark),
+  .core-sparks i.active
 ),
 :is(.hardware.offscreen, .background-tab #dashboard) .igpu-die-grid.active span::after {
   animation-play-state: paused;

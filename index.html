@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stan PC</title>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/fleet.css?v=__FLEET_CSS_REVISION__">
   <link rel="stylesheet" href="/vendor/xterm.css">
   <link rel="stylesheet" href="/terminal.css">
   <script defer src="/hardware.js"></script>
@@ -12,6 +13,7 @@
   <script defer src="/apu-links.js?v=__LINKS_REVISION__"></script>
   <script defer src="/pcie-links.js"></script>
   <script defer src="/app.js?v=__APP_REVISION__"></script>
+  <script defer src="/fleet.js?v=__FLEET_REVISION__"></script>
   <script defer src="/vendor/xterm.js"></script>
   <script defer src="/vendor/addon-fit.js"></script>
   <script defer src="/terminal.js"></script>
@@ -23,6 +25,10 @@
         <p class="brand"><span class="mark" aria-hidden="true">▰</span> Stan PC</p>
         <h1 id="host">Podgląd wydajności</h1>
         <p id="subtitle" class="muted" hidden></p>
+      </div>
+      <div class="view-switcher" role="group" aria-label="Tryb widoku">
+        <button type="button" id="view-single-btn" class="view-btn active" aria-pressed="true">Pojedynczy PC</button>
+        <button type="button" id="view-fleet-btn" class="view-btn" aria-pressed="false">Wiele PC<span id="fleet-count-badge" class="view-badge" hidden>1</span></button>
       </div>
       <div class="top-actions">
         <form id="address-form" class="address-form">
@@ -36,6 +42,40 @@
         <p id="status" role="status" class="status">Łączenie…</p>
       </div>
     </header>
+
+    <section id="fleet-view" class="fleet-view" aria-label="Widok wielu komputerów" hidden>
+      <div class="fleet-toolbar">
+        <div class="fleet-summary">
+          <span class="fleet-pill"><span class="dot" aria-hidden="true"></span><span id="fleet-summary-text">Łączenie z flotą…</span></span>
+          <div class="fleet-density" role="group" aria-label="Układ kolumn">
+            <button type="button" class="density-btn active" data-columns="2" aria-pressed="true">2 kol.</button>
+            <button type="button" class="density-btn" data-columns="3" aria-pressed="false">3 kol.</button>
+            <button type="button" class="density-btn" data-columns="auto" aria-pressed="false">Auto</button>
+          </div>
+        </div>
+        <div class="fleet-controls">
+          <form id="fleet-add-form" class="fleet-add-form">
+            <input id="fleet-add-ip" type="text" inputmode="decimal" maxlength="21" placeholder="Dodaj IP (np. 192.168.1.15)" aria-label="Adres IP komputera do dodania" spellcheck="false" required>
+            <button type="submit" id="fleet-add-btn" class="fleet-add-btn">+ Dodaj</button>
+          </form>
+          <button type="button" id="fleet-discover-btn" class="fleet-discover-btn">Skanuj LAN</button>
+        </div>
+        <p id="fleet-feedback" class="fleet-feedback" role="status" hidden></p>
+      </div>
+
+      <section id="fleet-discovery" class="card fleet-discovery" hidden>
+        <div class="fleet-discovery-head">
+          <h2>Wykryte serwery Stan PC w sieci lokalnej</h2>
+          <button type="button" id="fleet-discovery-close">Zamknij</button>
+        </div>
+        <div id="fleet-discovery-list" class="fleet-discovery-list"></div>
+      </section>
+
+      <div id="fleet-stage" class="fleet-stage">
+        <svg id="fleet-backbone" class="fleet-backbone" aria-hidden="true"></svg>
+        <div id="fleet-grid" class="fleet-grid" data-columns="2"></div>
+      </div>
+    </section>
 
     <div id="dashboard" hidden>
       <div class="dashboard-toolbar">
@@ -98,6 +138,7 @@
               <div class="cpu-silicon">
                 <div id="cpu-electrons" class="cpu-die-grid" role="group" aria-label="Obciążenie rdzeni procesora"></div>
                 <div id="igpu-electrons" class="igpu-die-grid" aria-hidden="true" hidden></div>
+                <div id="cpu-sparks" class="core-sparks cpu-sparks" aria-hidden="true"></div>
               </div>
             </div>
           </div>
@@ -129,6 +170,7 @@
               <svg id="gpu-traces" class="board-traces" preserveAspectRatio="none"></svg>
               <div id="gpu-electrons" class="chip-die">
                 <svg id="gpu-die-traces" class="board-traces die-traces" preserveAspectRatio="none"></svg>
+                <div id="gpu-sparks" class="core-sparks gpu-sparks" aria-hidden="true"></div>
               </div>
               <div id="vram-top" class="vram-row"></div>
               <div id="vram-bottom" class="vram-row"></div>

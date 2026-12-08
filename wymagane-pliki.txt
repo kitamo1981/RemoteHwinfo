@@ -1,4 +1,5 @@
 monitor.py
+fleet.py
 sensors.py
 gpu_detect.py
 windows_worker.py
@@ -16,6 +17,8 @@ instalacja.py
 index.html
 app.css
 app.js
+fleet.css
+fleet.js
 hardware.js
 hardware-atlas.png
 storage.js

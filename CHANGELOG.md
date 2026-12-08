@@ -1,5 +1,14 @@
 # Historia zmian · RemoteHwinfo
 
+## RemoteHwinfo-v2.1.0 (`v2.1.0`) — 2026-12-08
+
+### Nowe funkcje
+- **Widok wielu komputerów (`fleet.py`, `fleet.js`, `fleet.css`):**
+  - Przełącznik **Pojedynczy PC** / **Wiele PC** w górnym pasku oraz wybór gęstości siatki (`2 kol.` / `3 kol.` / `Auto`).
+  - Kompaktowe moduły komputerów w estetyce płyty głównej z fotorealistycznymi miniaturami podzespołów (`cpu-package.png`, `cpu-wafer.png`, `desktop-gpu.png`, `hardware-atlas.png`, `storage-board.png`, `pcb-texture.png`) podzielonymi na **CPU**, **RAM**, **GPU/iGPU** i **SSD/NVMe**.
+  - **Animowany ruch danych i iskierki rdzeni:** wieloliniowe ścieżki PCB (SVG) łączące `CPU ↔ RAM`, `CPU ↔ GPU`, `CPU ↔ SSD` i `GPU ↔ RAM` z prędkością i jasnością impulsów zależną od obciążenia/transferu, stopniowe zapełnianie kości VRAM i RAM, rozświetlanie rdzeni CPU/GPU z dynamicznymi iskierkami wewnątrz (zarówno w widoku wielu PC, jak i w widoku pojedynczego PC) oraz zbiorcza magistrala sieciowa łącząca komputery z górnym paskiem.
+  - **Agregator po stronie serwera (`/api/fleet`, `/api/fleet/hosts`, `/api/fleet/discover`):** odpytywanie dodanych komputerów LAN po HTTPS/HTTP z zapisem listy w `konfiguracja.json` (pole `fleet`) oraz jednoklikowe **Skanowanie LAN** wykrywające aktywne serwery Stan PC w lokalnej podsieci.
+
 ## RemoteHwinfo-v2.0.2 (`v2.0.2`) — 2026-12-06
 
 ### Nowe funkcje

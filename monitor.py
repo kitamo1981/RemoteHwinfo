@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import psutil
+from fleet import FleetManager, validate_fleet_config
 from gpu_detect import integrated_gpu_model, linux_detect_gpus, windows_classify_gpus
 from history_alerts import AlertEngine, MetricHistory, validate_alert_config
 from hourly_disks import DiskMeasurements
@@ -52,14 +53,16 @@ ASSETS = {
     "/apu-board.png": ("apu-board.png", "image/png"),
     "/desktop-gpu.png": ("desktop-gpu.png", "image/png"),
     "/pcie-links.js": ("pcie-links.js", "text/javascript; charset=utf-8"),
+    "/fleet.js": ("fleet.js", "text/javascript; charset=utf-8"),
+    "/fleet.css": ("fleet.css", "text/css; charset=utf-8"),
 }
 
 
 def load_config(path):
     data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     # Accept the obsolete access_code field in existing configurations.
-    if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code", "ssh_terminal", "alerts"}:
-        raise ValueError("Użyj pól host_ip, viewer_ips, ssh_terminal i opcjonalnie alerts.")
+    if not isinstance(data, dict) or set(data) - {"host_ip", "viewer_ips", "access_code", "ssh_terminal", "alerts", "fleet"}:
+        raise ValueError("Użyj pól host_ip, viewer_ips, ssh_terminal i opcjonalnie alerts oraz fleet.")
     host = data.get("host_ip")
     viewers = data.get("viewer_ips", [])
     if host is not None and not isinstance(host, str):
@@ -67,6 +70,7 @@ def load_config(path):
     if not isinstance(viewers, list) or not all(isinstance(ip, str) for ip in viewers):
         raise ValueError("viewer_ips musi być listą adresów IPv4 zapisanych jako tekst.")
     validate_alert_config(data.get("alerts"))
+    validate_fleet_config(data.get("fleet"))
     return (ipaddress.IPv4Address(host) if host is not None else None,
             frozenset(map(ipaddress.IPv4Address, viewers)),
             TerminalSettings.load(data.get("ssh_terminal"), path))
@@ -78,6 +82,17 @@ def load_alert_config(path):
     except (OSError, ValueError):
         return validate_alert_config(None)
     return validate_alert_config(data.get("alerts") if isinstance(data, dict) else None)
+
+
+def load_fleet_config(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+    except (OSError, ValueError):
+        return []
+    try:
+        return validate_fleet_config(data.get("fleet") if isinstance(data, dict) else None)
+    except ValueError:
+        return []
 
 
 def local_networks():
@@ -858,6 +873,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_body(503, "application/json", b'{"error":"waiting for metrics"}')
                 return
             self.send_body(200, "application/json", json.dumps(data).encode("utf-8"))
+        elif static_path == "/api/fleet":
+            payload = self.server.fleet.poll_all()
+            self.send_body(200, "application/json", json.dumps(payload).encode("utf-8"))
         elif static_path == "/api/history":
             params = parse_qs(parsed.query)
             raw_window = (params.get("window") or ["900"])[0]
@@ -938,6 +956,41 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_body(200, "application/json", json.dumps({"alerts": updated}).encode("utf-8"))
             return
+        if self.path == "/api/fleet/hosts":
+            if action != "update-fleet":
+                self.send_body(403, "text/plain", b"Forbidden")
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                if length <= 0 or length > 8192:
+                    raise ValueError("Nieprawidłowy rozmiar żądania.")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("Oczekiwano obiektu JSON.")
+                op = payload.get("action")
+                if op == "add":
+                    self.server.fleet.add_peer(
+                        payload.get("address", ""),
+                        port=int(payload.get("port") or PORT),
+                        label=str(payload.get("label") or ""),
+                    )
+                elif op == "remove":
+                    self.server.fleet.remove_peer(str(payload.get("id") or ""))
+                else:
+                    raise ValueError("Nieznana operacja floty.")
+            except (OSError, ValueError, TypeError) as error:
+                self.send_body(400, "application/json", json.dumps({"error": str(error)}).encode("utf-8"))
+                return
+            fleet_data = self.server.fleet.poll_all(force=True)
+            self.send_body(200, "application/json", json.dumps(fleet_data).encode("utf-8"))
+            return
+        if self.path == "/api/fleet/discover":
+            if action != "discover-fleet":
+                self.send_body(403, "text/plain", b"Forbidden")
+                return
+            discovered = self.server.fleet.discover_lan(port=PORT)
+            self.send_body(200, "application/json", json.dumps({"discovered": discovered}).encode("utf-8"))
+            return
         self.send_body(404, "text/plain", b"Not found")
 
 
@@ -976,7 +1029,12 @@ def create_server(address, viewers, networks, terminal=None, alert_config=None, 
     assets = {route: (content_type, (ROOT / filename).read_bytes())
               for route, (filename, content_type) in ASSETS.items()}
     html_type, html = assets["/"]
-    for marker, route in [(b"__APP_REVISION__", "/app.js"), (b"__LINKS_REVISION__", "/apu-links.js")]:
+    for marker, route in [
+        (b"__APP_REVISION__", "/app.js"),
+        (b"__LINKS_REVISION__", "/apu-links.js"),
+        (b"__FLEET_REVISION__", "/fleet.js"),
+        (b"__FLEET_CSS_REVISION__", "/fleet.css"),
+    ]:
         revision = hashlib.sha256(assets[route][1]).hexdigest()[:16].encode("ascii")
         html = html.replace(marker, revision)
     assets["/"] = (html_type, html)
@@ -993,6 +1051,11 @@ def create_server(address, viewers, networks, terminal=None, alert_config=None, 
     server.monitor = monitor
     if terminal:
         server.terminal = TerminalSessions(terminal)
+    server.fleet = FleetManager(
+        address, PORT, subnet, monitor, config_path,
+        initial_peers=load_fleet_config(config_path),
+        local_scheme_fn=lambda: server.scheme,
+    )
     return server
 
 

@@ -4,6 +4,7 @@ Stan PC monitors computer performance over your local network. Run it on the com
 
 ## What the dashboard shows
 
+- **Multi-PC Fleet View (`Wiele PC`):** monitor multiple computers running Stan PC simultaneously in one browser tab as compact motherboard modules (photorealistic miniature **CPU**, **RAM**, **GPU/iGPU**, and **SSD/NVMe** blocks connected by animated PCB data buses, progressive VRAM/RAM fill, dynamic core sparks, per-PC alert highlights, and 1-click **LAN Scan** discovery).
 - CPU usage by core and thread, RAM usage, clocks, power draw, fan speeds, voltages, and temperatures from **HWiNFO64 Shared Memory**, **LibreHardwareMonitor / OpenHardwareMonitor**, or Linux `hwmon`.
 - GPU and VRAM usage on NVIDIA, AMD Radeon, and Intel Arc cards, plus a combined **CPU + iGPU** view on supported Intel and AMD processors. Animated PCB traces show activity across the GPU, memory, and drives.
 - Current read and write rates per physical drive, totals since Stan PC started, an estimated hourly write rate, and **SMART** disk health/temperature/wear readings. With built-in Windows ETW tracing (run `Uruchom-Admin.cmd`) or Linux `bpftrace`, each drive also shows separate Top 5 process rankings for reads and writes, both for the current session and for the last 60 minutes.
