@@ -1,5 +1,10 @@
 # Historia zmian · RemoteHwinfo
 
+## RemoteHwinfo-v2.1.2 (`v2.1.2`) — 2026-12-08
+
+### Poprawki
+- Naprawiono błąd uruchamiania **`Nieznane pola wpisu floty: id`** występujący po zapisaniu co najmniej jednego komputera w polu `fleet` pliku `konfiguracja.json` (`validate_fleet_config` w `fleet.py` jest teraz idempotentne i akceptuje już znormalizowane wpisy z polem `id`).
+
 ## RemoteHwinfo-v2.1.1 (`v2.1.1`) — 2026-12-08
 
 ### Ulepszenia widoku wielu komputerów (`Wiele PC`)

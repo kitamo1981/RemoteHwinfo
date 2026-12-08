@@ -40,7 +40,7 @@ def parse_peer_spec(entry):
             host_part = raw
         address_str = host_part.strip()
     elif isinstance(entry, dict):
-        allowed_keys = {"address", "port", "label"}
+        allowed_keys = {"id", "address", "port", "label"}
         extra = set(entry) - allowed_keys
         if extra:
             raise ValueError("Nieznane pola wpisu floty: " + ", ".join(sorted(extra)))

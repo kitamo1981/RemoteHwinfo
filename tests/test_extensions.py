@@ -265,6 +265,8 @@ class FleetTests(unittest.TestCase):
             "192.168.1.15:8780",
             {"address": "10.0.0.20", "port": 8781, "label": "SERWER-NAS"},
         ])
+        # Must be idempotent when passed already-normalized peers (containing 'id')
+        self.assertEqual(fleet.validate_fleet_config(peers), peers)
         self.assertEqual(len(peers), 2)
         self.assertEqual(peers[0]["id"], "192.168.1.15:8780")
         self.assertEqual(peers[1]["label"], "SERWER-NAS")
