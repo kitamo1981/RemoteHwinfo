@@ -295,7 +295,8 @@ def read_payload(handler):
 def handle_terminal(handler, post=False):
     manager = handler.server.terminal
     url = urlsplit(handler.path)
-    route = url.path.removeprefix("/api/terminal/")
+    prefix = "/api/terminal/"
+    route = url.path[len(prefix):] if url.path.startswith(prefix) else url.path
     token = session_token(handler.headers)
     cookie = None
     status = 200

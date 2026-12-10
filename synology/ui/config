@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "SYNO.SDS.StanPC": {
+      "type": "url",
+      "allUsers": true,
+      "title": "Stan PC",
+      "desc": "Panel wydajności i telemetrii w sieci lokalnej",
+      "icon": "images/icon_{0}.png",
+      "protocol": "http",
+      "port": "8780",
+      "url": "/"
+    }
+  }
+}

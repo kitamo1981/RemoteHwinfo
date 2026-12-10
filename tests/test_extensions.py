@@ -348,5 +348,27 @@ class FleetTests(unittest.TestCase):
             self.assertEqual(saved_after["fleet"], [])
 
 
+class SynologyPackageTests(unittest.TestCase):
+    def test_synology_spk_templates_and_fallback_module(self):
+        import linux_psutil
+
+        self.assertEqual(linux_psutil._prefix_to_netmask(24), "255.255.255.0")
+        self.assertEqual(linux_psutil._prefix_to_netmask(16), "255.255.0.0")
+        self.assertGreaterEqual(linux_psutil.cpu_count(), 1)
+
+        syno = ROOT / "synology"
+        priv = json.loads((syno / "conf" / "privilege").read_text(encoding="utf-8"))
+        self.assertEqual(priv["defaults"]["run-as"], "package")
+        res = json.loads((syno / "conf" / "resource").read_text(encoding="utf-8"))
+        self.assertEqual(res["port-config"]["protocol-file"], "port_conf/stan-pc.sc")
+        ui_cfg = json.loads((syno / "ui" / "config").read_text(encoding="utf-8"))
+        self.assertIn("SYNO.SDS.StanPC", ui_cfg[".url"])
+        for script_name in ("preinst", "postinst", "preuninst", "postuninst", "preupgrade", "postupgrade", "start-stop-status"):
+            script = syno / "scripts" / script_name
+            self.assertTrue(script.is_file(), f"Missing {script_name}")
+            self.assertTrue(script.read_text(encoding="utf-8").startswith("#!/bin/sh"))
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -61,6 +61,17 @@ To start the monitor at boot and keep it running after you disconnect from SSH, 
 bash instaluj-usluge.sh <ip adress>
 ```
 
+## Install on Synology NAS (DSM 7 `.spk` package)
+
+Stan PC includes a native, zero-dependency Synology DSM 7 package (`arch="noarch"`, compatible with Intel/AMD x86_64 and ARM Synology NAS models). It uses DSM's built-in Python 3 without requiring `pip`, `psutil`, or Container Manager.
+
+1. Build the `.spk` installer (or use the prebuilt `Stan-PC-Synology-DSM7.spk`):
+   - **Windows:** `powershell -ExecutionPolicy Bypass -File .\synology\build-spk.ps1`
+   - **Linux / macOS:** `bash synology/build-spk.sh`
+2. Open DSM **Package Center** (*Centrum pakietów*) → **Manual Install** (*Instalacja ręczna*) and select `Stan-PC-Synology-DSM7.spk`.
+3. Once installed and running, launch **Stan PC** from the DSM Main Menu (or open `http://<NAS-IP>:8780/`). The NAS will also appear automatically in **Wiele PC → Skanuj LAN** from any other computer running Stan PC.
+4. Persistent settings (including `host_ip`, `viewer_ips`, alerts, and `fleet`) are stored in `/var/packages/StanPC/var/konfiguracja.json`. If DSM Firewall is enabled, allow the registered **Stan PC (TCP 8780)** rule for your LAN subnet.
+
 ## Open the dashboard and install updates
 
 On another device, open the URL reported by the monitor, for example `http://192.168.1.35:8780/`. To restrict access to specific devices, list their IP addresses under `viewer_ips` in `konfiguracja.json`.

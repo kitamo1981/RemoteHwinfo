@@ -17,7 +17,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-import psutil
+try:
+    import psutil
+except ImportError:
+    if os.name == "posix":
+        import linux_psutil as psutil
+    else:
+        raise
 from fleet import FleetManager, validate_fleet_config
 from gpu_detect import integrated_gpu_model, linux_detect_gpus, windows_classify_gpus
 from history_alerts import AlertEngine, MetricHistory, validate_alert_config
@@ -159,6 +165,18 @@ def read_gpus():
     return gpus
 
 
+def synology_model():
+    for path in (Path("/etc.defaults/synoinfo.conf"), Path("/etc/synoinfo.conf")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        match = re.search(r'^upnpmodelname="([^"]+)"', text, re.MULTILINE)
+        if match and match.group(1).strip():
+            return match.group(1).strip()
+    return ""
+
+
 def cpu_model():
     if os.name == "nt":
         import winreg
@@ -168,14 +186,21 @@ def cpu_model():
                 return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
         except OSError:
             return ""
+    fallback = ""
     try:
-        for line in Path("/proc/cpuinfo").read_text().splitlines():
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace").splitlines():
             name, _, value = line.partition(":")
-            if name.strip() == "model name":
-                return value.strip()
+            key, val = name.strip().lower(), value.strip()
+            if key == "model name" and val:
+                return val
+            if key in ("model", "hardware", "processor") and val and not fallback:
+                fallback = val
     except OSError:
         pass
-    return ""
+    syno = synology_model()
+    if syno and fallback and syno.lower() not in fallback.lower():
+        return f"Synology {syno} ({fallback})"
+    return fallback or (f"Synology {syno}" if syno else "")
 
 
 def windows_core_groups():
@@ -474,11 +499,11 @@ def hwmon_temperature(path):
     return value if valid_temperature(value) else None
 
 
-def linux_cpu_temperature(root=Path("/sys/class/hwmon")):
+def linux_cpu_temperature(root=Path("/sys/class/hwmon"), thermal_root=Path("/sys/class/thermal")):
     chips = []
     for chip in root.glob("hwmon*"):
         driver = sysfs_text(chip / "name")
-        if driver not in {"coretemp", "k10temp", "zenpower", "k8temp", "cpu_thermal"}:
+        if driver not in {"coretemp", "k10temp", "zenpower", "k8temp", "cpu_thermal", "soc_thermal"}:
             continue
         package, cores = [], []
         for sensor in chip.glob("temp*_input"):
@@ -497,7 +522,20 @@ def linux_cpu_temperature(root=Path("/sys/class/hwmon")):
                 cores.append(value)
         if package or cores:
             chips.append(max(package or cores))
-    return max(chips, default=None)
+    if chips:
+        return max(chips)
+    preferred, other = [], []
+    if thermal_root.is_dir():
+        for zone in sorted(thermal_root.glob("thermal_zone*")):
+            value = hwmon_temperature(zone / "temp")
+            if value is None:
+                continue
+            ztype = sysfs_text(zone / "type").casefold()
+            if any(k in ztype for k in ("x86_pkg", "cpu", "soc", "core", "tctl", "tdie", "acpitz")):
+                preferred.append(value)
+            else:
+                other.append(value)
+    return max(preferred or other, default=None)
 
 
 def linux_integrated_gpu(model, root=Path("/sys/class/drm")):
@@ -704,8 +742,8 @@ class Monitor:
     def publish_disk_snapshot(self, snapshot):
         # The caller holds disk_lock while attaching counters and replacing the snapshot.
         drives = [
-            dict(drive, totals=None, hourly_write=None, hourly_partial=False)
-            | self.disk_readings.get(drive["name"], {})
+            {**dict(drive, totals=None, hourly_write=None, hourly_partial=False),
+             **self.disk_readings.get(drive["name"], {})}
             for drive in snapshot["drives"]
         ]
         self.snapshot = dict(snapshot, drives=drives)
@@ -864,9 +902,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def client_allowed(self):
         client = ipaddress.IPv4Address(self.client_address[0])
+        host_header = (self.headers.get("Host") or "").casefold()
         return (client in self.server.network
                 and (not self.server.viewers or client in self.server.viewers)
-                and self.headers.get("Host") in self.server.host_headers)
+                and host_header in self.server.host_headers)
 
     def do_GET(self):
         parsed = urlsplit(self.path)
@@ -980,14 +1019,41 @@ class Handler(BaseHTTPRequestHandler):
             if action != "discover-fleet":
                 self.send_body(403, "text/plain", b"Forbidden")
                 return
-            self.send_json(200, {"discovered": self.server.fleet.discover_lan(port=PORT)})
+            self.send_json(200, {"discovered": self.server.fleet.discover_lan(port=self.server.server_port)})
             return
         self.send_body(404, "text/plain", b"Not found")
+
+
+def _default_route_interface():
+    try:
+        for line in Path("/proc/net/route").read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 4 and parts[1] == "00000000" and (int(parts[3], 16) & 0x2):
+                return parts[0]
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def select_primary_lan_ip(networks):
+    lan = [(ip, iface) for ip, (iface, _) in networks.items() if not ip.is_loopback]
+    if not lan:
+        return None
+    default_iface = _default_route_interface()
+    if default_iface:
+        for ip, iface in lan:
+            if iface == default_iface:
+                return ip
+    virtual_prefixes = ("docker", "br-", "veth", "virbr", "podman", "cni", "flannel", "tailscale", "wg", "tun", "tap")
+    physical = [ip for ip, iface in lan if not iface.lower().startswith(virtual_prefixes)]
+    return physical[0] if physical else lan[0][0]
 
 
 def argument_parser():
     parser = argparse.ArgumentParser(description="Stan PC — panel wydajności dla sieci lokalnej")
     parser.add_argument("--bind", type=ipaddress.IPv4Address, help="IPv4 karty sieciowej")
+    parser.add_argument("--auto-bind", action="store_true", help="Automatycznie wybierz główną kartę LAN")
+    parser.add_argument("--port", type=int, default=PORT, help=f"Port HTTP/HTTPS (domyślnie {PORT})")
     parser.add_argument("--config", type=Path, default=CONFIG, help="Ścieżka do konfiguracja.json")
     return parser
 
@@ -1011,7 +1077,7 @@ def configured_networks(args):
     return address, viewers, networks, terminal
 
 
-def create_server(address, viewers, networks, terminal=None, alert_config=None, config_path=CONFIG):
+def create_server(address, viewers, networks, terminal=None, alert_config=None, config_path=CONFIG, port=PORT):
     interface, subnet = networks[address]
     invalid_viewers = sorted(ip for ip in viewers if ip not in subnet)
     if invalid_viewers:
@@ -1032,18 +1098,23 @@ def create_server(address, viewers, networks, terminal=None, alert_config=None, 
     resolved_alerts = load_alert_config(config_path) if alert_config is None else alert_config
     monitor = Monitor(interface, alert_config=resolved_alerts)
     try:
-        server = DashboardServer((str(address), PORT), Handler)
+        server = DashboardServer((str(address), port), Handler)
     except OSError as error:
-        raise OSError(f"Nie można uruchomić panelu na {address}:{PORT}. {error}") from error
+        raise OSError(f"Nie można uruchomić panelu na {address}:{port}. {error}") from error
     server.network = subnet
     server.viewers = viewers | {address} if viewers else viewers
-    server.host_headers = {f"{address}:{PORT}"}
+    host_name = (monitor.host or "").strip().casefold()
+    allowed_hosts = {f"{address}:{port}".casefold()}
+    if host_name:
+        allowed_hosts.add(f"{host_name}:{port}")
+        allowed_hosts.add(f"{host_name}.local:{port}")
+    server.host_headers = allowed_hosts
     server.assets = assets
     server.monitor = monitor
     if terminal:
         server.terminal = TerminalSessions(terminal)
     server.fleet = FleetManager(
-        address, PORT, subnet, monitor, config_path,
+        address, port, subnet, monitor, config_path,
         initial_peers=load_fleet_config(config_path),
         local_scheme_fn=lambda: server.scheme,
     )
@@ -1053,6 +1124,8 @@ def create_server(address, viewers, networks, terminal=None, alert_config=None, 
 def main():
     parser = argument_parser()
     args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("Port musi być liczbą z zakresu 1–65535.")
     try:
         address, viewers, networks, terminal = configured_networks(args)
     except ValueError as error:
@@ -1063,6 +1136,8 @@ def main():
     if address is None:
         if len(lan) == 1:
             address = lan[0]
+        elif lan and args.auto_bind:
+            address = select_primary_lan_ip(networks)
         elif lan:
             if os.name == "posix" and not os.isatty(0):
                 parser.error("Wykryto kilka adresów IPv4. Podaj --bind albo ustaw host_ip w konfiguracji.")
@@ -1076,7 +1151,7 @@ def main():
         else:
             parser.error("Nie znaleziono lokalnego adresu IPv4. Użyj --bind 127.0.0.1 do testu.")
     try:
-        server = create_server(address, viewers, networks, terminal, config_path=args.config)
+        server = create_server(address, viewers, networks, terminal, config_path=args.config, port=args.port)
     except ValueError as error:
         parser.error(str(error))
     except OSError as error:
@@ -1089,7 +1164,7 @@ def main():
             if os.name == "posix":
                 signal.signal(signal.SIGTERM, stop)
             server.monitor.start()
-            print(f"Adres panelu: {server.scheme}://{address}:{PORT}/", flush=True)
+            print(f"Adres panelu: {server.scheme}://{address}:{args.port}/", flush=True)
             if viewers:
                 print("Dozwolone adresy odbiorców: " + ", ".join(map(str, sorted(viewers))), flush=True)
             print("Zatrzymanie: Ctrl+C", flush=True)

@@ -1,0 +1,9 @@
+Stan PC (RemoteHwinfo) dla Synology DSM 7
+https://github.com/kitamo1981/RemoteHwinfo
+
+Aplikacja uruchamia lokalny serwer telemetrii (domyślnie port TCP 8780) dostępny wyłącznie w sieci lokalnej (LAN).
+Pakiet działa jako dedykowany, nieuprzywilejowany użytkownik pakietu DSM 7 i nie wymaga uprawnień root ani zewnętrznych zależności.
+
+Konfiguracja (host_ip, viewer_ips, alerty, flota Wiele PC) jest zapisywana w:
+  /var/packages/StanPC/var/konfiguracja.json
+i jest zachowywana podczas aktualizacji pakietu.

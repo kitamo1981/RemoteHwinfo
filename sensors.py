@@ -9,7 +9,13 @@ import struct
 import subprocess
 from pathlib import Path
 
-import psutil
+try:
+    import psutil
+except ImportError:
+    if os.name == "posix":
+        import linux_psutil as psutil
+    else:
+        raise
 
 HWINFO_SHARED_MEM_NAME = r"Global\HWiNFO_SENS_SM2"
 HWINFO_SIGNATURE = b"HWiS"

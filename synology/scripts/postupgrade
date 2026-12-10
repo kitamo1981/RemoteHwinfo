@@ -1,0 +1,14 @@
+#!/bin/sh
+VAR_DIR="${SYNOPKG_PKGVAR:-/var/packages/StanPC/var}"
+CONFIG_FILE="$VAR_DIR/konfiguracja.json"
+
+mkdir -p "$VAR_DIR"
+if [ ! -f "$CONFIG_FILE" ]; then
+    cat > "$CONFIG_FILE" <<'EOF'
+{
+  "host_ip": null,
+  "viewer_ips": []
+}
+EOF
+fi
+exit 0

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Verify Python 3.8+ is available on Synology DSM before installing.
+find_python() {
+    for candidate in \
+        /usr/local/bin/python3.12 \
+        /usr/local/bin/python3.11 \
+        /usr/local/bin/python3.10 \
+        /usr/local/bin/python3.9 \
+        /usr/bin/python3 \
+        /bin/python3 \
+        "$(command -v python3 2>/dev/null)"
+    do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
+                printf '%s\n' "$candidate"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+if ! find_python >/dev/null 2>&1; then
+    msg="Stan PC wymaga Pythona 3.8 lub nowszego. Zainstaluj pakiet Python3 z Centrum pakietów Synology i spróbuj ponownie."
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$msg" > "$SYNOPKG_TEMP_LOGFILE"
+    else
+        printf '%s\n' "$msg" >&2
+    fi
+    exit 1
+fi
+exit 0

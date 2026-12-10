@@ -1,5 +1,16 @@
 # Historia zmian · RemoteHwinfo
 
+## RemoteHwinfo-v2.3.0 (`v2.3.0`) — 2026-12-11
+
+### Aplikacja instalacyjna dla Synology DSM 7 (`.spk`)
+- **Natywny pakiet Synology DSM 7 (`synology/`, `Stan-PC-Synology-DSM7.spk`):**
+  - Uniwersalna paczka `arch="noarch"` (działa na wszystkich modelach Synology NAS: x86_64 Intel/AMD oraz ARM64/ARM32) do instalacji przez **Centrum pakietów → Instalacja ręczna**.
+  - Pełna integracja z DSM 7: nieuprzywilejowane konto pakietu (`conf/privilege`), rejestracja portu TCP 8780 w Zaporze DSM (`conf/resource` + `port_conf/stan-pc.sc`), skrót z dedykowaną ikoną (64×64 i 256×256) w Menu Głównym DSM (`ui/config`), zachowywanie konfiguracji w `/var/packages/StanPC/var/konfiguracja.json` podczas aktualizacji oraz podgląd dziennika w Centrum pakietów.
+  - Skrypty budujące `synology/build-spk.ps1` (Windows, deterministyczny writer POSIX `ustar`) oraz `synology/build-spk.sh` (Linux/macOS).
+- **Tryb bez zewnętrznych zależności na Linuksie/DSM (`linux_psutil.py`):**
+  - Wbudowany czysty backend Python (`/proc` + `/sys`) przejmujący metryki CPU, RAM, dysków, wolumenów, sieci i procesów, gdy na systemie (np. wbudowany Python 3.8 w DSM 7) brak biblioteki `psutil`.
+  - Pełna zgodność z Pythonem 3.8+, odczyt modelu NAS (`/etc.defaults/synoinfo.conf`), fallback temperatur `/sys/class/thermal/thermal_zone*`, flagi `--auto-bind` (wybór głównej karty LAN z pominięciem mostków Docker) i `--port`, oraz akceptacja lokalnej nazwy hosta NAS w nagłówku `Host`.
+
 ## RemoteHwinfo-v2.2.0 (`v2.2.0`) — 2026-12-08
 
 ### Optymalizacja i skrócenie kodu (~1800 linii mniej)

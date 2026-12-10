@@ -1,0 +1,3 @@
+#!/bin/sh
+# Persistent configuration lives in $SYNOPKG_PKGVAR and is preserved by DSM 7.
+exit 0

@@ -8,7 +8,6 @@ import subprocess
 import threading
 
 from process_disk_io import ProcessDiskIO
-from windows_etw import WindowsDiskETW
 
 
 LINUX_TRACE = r'''
@@ -81,6 +80,8 @@ class DiskProcessTrace:
             if executable.is_file():
                 command = [str(executable)]
             else:
+                from windows_etw import WindowsDiskETW
+
                 self.etw = WindowsDiskETW(self.consume, self._set_status)
                 atexit.register(self.stop)
                 try:
